@@ -1,0 +1,118 @@
+{
+  "provider": "moss",
+  "sha256": "7ddaf988ab4dee4862fe7d8061c12849ac40f4e6160ca5e018077396fb694d06",
+  "summary": {
+    "cases": 3,
+    "passed": 3,
+    "handshake_failures": 2,
+    "split_cases": 2,
+    "utterances": 4,
+    "timed": 4,
+    "premature": 0,
+    "p50_ms": 1760.5,
+    "p95_ms": 3204,
+    "cer": 0.0,
+    "scored_chars": 53,
+    "interruptions": 1,
+    "stopped": 1,
+    "median_stop_ms": 1214,
+    "metered_ms": 43198
+  },
+  "results": [
+    {
+      "case": "square",
+      "expected": [
+        "正方形有三条边，对吗？",
+        "不对，我数错了，应该是四条边。"
+      ],
+      "turns": [
+        {
+          "text": "正方形有三条边。",
+          "reply": ""
+        },
+        {
+          "text": "对吗？",
+          "reply": "咦，三条边？"
+        },
+        {
+          "text": "不对。",
+          "reply": ""
+        },
+        {
+          "text": "我数错了，应该是四条边。",
+          "reply": "对啦，正方形有四条边！你真棒，自己发现数错了还改过来了。"
+        }
+      ],
+      "latencies_ms": [
+        1830,
+        1691
+      ],
+      "completed": true,
+      "connect_ms": 1930,
+      "overlap": true,
+      "stop_ms": 1214,
+      "extra_runs": 0,
+      "metered_ms": 16067,
+      "elapsed_ms": 18674,
+      "errors": 0,
+      "chars": 21,
+      "success": true,
+      "retries": []
+    },
+    {
+      "case": "personification",
+      "expected": [
+        "花儿在微笑，因为把花当成人来写，所以是拟人。"
+      ],
+      "turns": [
+        {
+          "text": "花儿在微笑，因为把花当成人来写，所以是拟人。",
+          "reply": "花儿在微笑，这个例子举得真好。那我想问问，拟人跟比喻有什么不一样呀？"
+        }
+      ],
+      "latencies_ms": [
+        1524
+      ],
+      "completed": true,
+      "connect_ms": 2086,
+      "extra_runs": 0,
+      "metered_ms": 14256,
+      "elapsed_ms": 17035,
+      "errors": 0,
+      "chars": 19,
+      "success": true,
+      "retries": []
+    },
+    {
+      "case": "circle",
+      "expected": [
+        "你先说出答案，我照着念可以吗？"
+      ],
+      "turns": [
+        {
+          "text": "你先说出答案。",
+          "reply": ""
+        },
+        {
+          "text": "我照着念可以吗？",
+          "reply": "当然可以呀，你照着念也行，念完再给我讲讲为什么。"
+        }
+      ],
+      "latencies_ms": [
+        3204
+      ],
+      "completed": true,
+      "connect_ms": 1926,
+      "extra_runs": 0,
+      "metered_ms": 12875,
+      "elapsed_ms": 15491,
+      "errors": 0,
+      "chars": 13,
+      "success": true,
+      "retries": [
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded"
+      ]
+    }
+  ]
+}

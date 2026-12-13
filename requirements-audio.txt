@@ -1,0 +1,6 @@
+# Optional local speech stack. No GPU, model hub credentials or PyTorch required.
+numpy==2.5.5
+onnxruntime==1.32.0
+sherpa-onnx==2.0.4
+soxr==1.2.0
+pywin32==312; sys_platform == "win32"

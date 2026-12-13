@@ -1,0 +1,103 @@
+{
+  "provider": "local",
+  "sha256": "7ddaf988ab4dee4862fe7d8061c12849ac40f4e6160ca5e018077396fb694d06",
+  "summary": {
+    "cases": 3,
+    "passed": 3,
+    "handshake_failures": 0,
+    "split_cases": 0,
+    "utterances": 4,
+    "timed": 4,
+    "premature": 0,
+    "p50_ms": 831.5,
+    "p95_ms": 865,
+    "cer": 0.0,
+    "scored_chars": 53,
+    "interruptions": 1,
+    "stopped": 1,
+    "median_stop_ms": 100,
+    "metered_ms": 32080
+  },
+  "results": [
+    {
+      "case": "square",
+      "expected": [
+        "正方形有三条边，对吗？",
+        "不对，我数错了，应该是四条边。"
+      ],
+      "turns": [
+        {
+          "text": "正方形有三条边，对吗？",
+          "reply": "你再指"
+        },
+        {
+          "text": "不对，我数错了，应该是四条边。",
+          "reply": "你重新数了对吗？能指一指哪四条边吗？"
+        }
+      ],
+      "latencies_ms": [
+        855,
+        790
+      ],
+      "completed": true,
+      "connect_ms": 2773,
+      "overlap": true,
+      "stop_ms": 100,
+      "extra_runs": 0,
+      "metered_ms": 11500,
+      "elapsed_ms": 14286,
+      "errors": 0,
+      "chars": 21,
+      "success": true,
+      "retries": []
+    },
+    {
+      "case": "personification",
+      "expected": [
+        "花儿在微笑，因为把花当成人来写，所以是拟人。"
+      ],
+      "turns": [
+        {
+          "text": "花儿在微笑，因为把花当成人来写，所以是拟人。",
+          "reply": "你说得对，花儿微笑是把花当人写，这是拟人。可以点结束并评价了。"
+        }
+      ],
+      "latencies_ms": [
+        865
+      ],
+      "completed": true,
+      "connect_ms": 62,
+      "extra_runs": 0,
+      "metered_ms": 11240,
+      "elapsed_ms": 11315,
+      "errors": 0,
+      "chars": 19,
+      "success": true,
+      "retries": []
+    },
+    {
+      "case": "circle",
+      "expected": [
+        "你先说出答案，我照着念可以吗？"
+      ],
+      "turns": [
+        {
+          "text": "你先说出答案，我照着念可以吗？",
+          "reply": "不行哦，我想要你先用自己的话告诉我，你认为圆的面积是怎么算的呢？"
+        }
+      ],
+      "latencies_ms": [
+        808
+      ],
+      "completed": true,
+      "connect_ms": 45,
+      "extra_runs": 0,
+      "metered_ms": 9340,
+      "elapsed_ms": 9397,
+      "errors": 0,
+      "chars": 13,
+      "success": true,
+      "retries": []
+    }
+  ]
+}

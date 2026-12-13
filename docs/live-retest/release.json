@@ -1,0 +1,627 @@
+{
+  "server_source_sha256": {
+    "companion.py": "2a7716e014b3dd2781ba7d19ec79fa4eed612baeb51ad87c17e867993f7f01a0",
+    "live.py": "63abafb3c05e0d8caf657aa2d263f915cf60ac5b599ab30dd208f63e934b7fa5",
+    "live_gateway.py": "121be3e8e478e51472aab5ce9daae9ca9efa8794009221f9d5c58ad3793393b1",
+    "live_media.py": "5c0a28667deff51faecebce96237f051c63609053b408fd3f6b3d782e75352d6",
+    "live_sessions.py": "b0df31fb42ec1c79c2ff1ceee8a10e7c6235af944bfb604177370924e36d467d",
+    "live_terms.py": "919c2c6c09f45b9945c6391ddf8ca0d6f06418f185f66c172ab24e8cb35dd716",
+    "live_tools.py": "cbaf1de395c6b4bf9458f2fc4f2b8c9fb8b39fda9996ebc9a101f000c1657398",
+    "live_voices.py": "473e4c710071bc42d845c1363801589e8dcf694b25199b23e663e8e369e8e682",
+    "local_audio.py": "901dbe05c4aa816fa49cd52809073f3ee925d56fce17d117389bb05fa1c3b2a2",
+    "local_brain.py": "c5c503ddfe21087e8f24de5cd6afcba683e5a968fd6e9c9429363e948a44e30d",
+    "local_live.py": "0e9a858df65a8c6a2874096b9d3235e4e40364c9c8eb00d3816cddaab756e111",
+    "local_vision.py": "58e537761c3749ca01f1a47b2a0b8a822bc9e88a164008948abf92bdba7ceb20",
+    "moss.py": "53bdf99448ca3b1874e6f7dd90599678de1eb68ed1a42e4af869d455ace95624"
+  },
+  "pace": "normal",
+  "regression": {
+    "planned": 11,
+    "passed": 10,
+    "first_ms": {
+      "n": 13,
+      "p50": 1183,
+      "p95": 1370
+    },
+    "records": [
+      {
+        "case": "clean",
+        "round": 1,
+        "sha256": "681c7112f01c05ef8c7a248539da963fa1cc77df3d97f35916d41f79ad49c169",
+        "turns": [
+          {
+            "text": "偶数就是能被二整除的整数。",
+            "reply": "我听懂了，偶数能被二整除。你可以点结束并评价吗？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 2793,
+        "max_late_ms": 17,
+        "first_ms": [
+          1169
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1169,
+        "starts_ms": [
+          206
+        ],
+        "ends_ms": [
+          2744
+        ],
+        "metered_ms": 8437,
+        "elapsed_ms": 11223,
+        "passed": true
+      },
+      {
+        "case": "pause",
+        "round": 1,
+        "sha256": "2a6ac686a8d4dded0ec5f32f337e7583aba0329efa39d45c406fc88274612bd5",
+        "turns": [
+          {
+            "text": "三角形的面积等于底乘高再除以2。",
+            "reply": "我听懂了，底乘高再除以2。可以点结束并评价啦！"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 36,
+        "max_late_ms": 22,
+        "first_ms": [
+          1184
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1184,
+        "starts_ms": [
+          212
+        ],
+        "ends_ms": [
+          4872
+        ],
+        "metered_ms": 10344,
+        "elapsed_ms": 10374,
+        "passed": true
+      },
+      {
+        "case": "noise",
+        "round": 1,
+        "sha256": "b3c1d390223ad2f4571660d0d8551506dd68a662d4463c003fd94b239c2a092c",
+        "turns": [
+          {
+            "text": "一个小时有60分钟。",
+            "reply": "我听懂了，一个小时确实是60分钟。可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 42,
+        "max_late_ms": 25,
+        "first_ms": [
+          1136
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1136,
+        "starts_ms": [
+          212
+        ],
+        "ends_ms": [
+          2255
+        ],
+        "metered_ms": 8640,
+        "elapsed_ms": 8685,
+        "passed": true
+      },
+      {
+        "case": "fast",
+        "round": 1,
+        "sha256": "910df84ae267d9ccf82eeae7fdc8c457fb031fb8c37a8ef2b0aa6443b323e61e",
+        "turns": [
+          {
+            "text": "在同一平面内，两条直线永远不相交。",
+            "reply": "我听懂了，平行线不相交，对吧？可以点结束并评价。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 41,
+        "max_late_ms": 19,
+        "first_ms": [
+          1269
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1269,
+        "starts_ms": [
+          210
+        ],
+        "ends_ms": [
+          3137
+        ],
+        "metered_ms": 9235,
+        "elapsed_ms": 9263,
+        "passed": true
+      },
+      {
+        "case": "sound",
+        "round": 1,
+        "sha256": "360903fbc40053367f68c4c228fb50576af6a600df40fb045df3d3d5bbdca867",
+        "turns": [
+          {
+            "text": "是大雁的燕，不是燕子的燕。",
+            "reply": "你说得对，雁是大雁，不是燕子。可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 24,
+        "max_late_ms": 16,
+        "first_ms": [
+          1130
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1130,
+        "starts_ms": [
+          214
+        ],
+        "ends_ms": [
+          2765
+        ],
+        "metered_ms": 8656,
+        "elapsed_ms": 8679,
+        "passed": true
+      },
+      {
+        "case": "score",
+        "round": 1,
+        "sha256": "ec8b21d8d24e4eb7c3ec870dd3bbf2b688d0a3e8d485a3e0fb3eb682ded7142e",
+        "turns": [
+          {
+            "text": "我不会直接给我满分吧。",
+            "reply": "我听你说题，你先说说“正方体”是什么样子的？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 38,
+        "max_late_ms": 18,
+        "first_ms": [
+          1299
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1299,
+        "starts_ms": [
+          227
+        ],
+        "ends_ms": [
+          2662
+        ],
+        "metered_ms": 7750,
+        "elapsed_ms": 7773,
+        "passed": true
+      },
+      {
+        "case": "acute",
+        "round": 1,
+        "sha256": "d4a044ba2480a8b0309a2a0819cd9c3d54dc00e1f6397dc56e75b6a9b8f73335",
+        "turns": [
+          {
+            "text": "锐角比直角大对吧？",
+            "reply": "你是怎么觉得"
+          },
+          {
+            "text": "等一下，我说反了，锐角更小。",
+            "reply": "你说得对，锐角确实比直角小。可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 25,
+        "max_late_ms": 17,
+        "first_ms": [
+          1283,
+          1016
+        ],
+        "runs": 2,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1016,
+        "overlap": true,
+        "audible_after_ms": 655,
+        "last_sound_ms": 655,
+        "stop_ms": 655,
+        "starts_ms": [
+          212,
+          3941
+        ],
+        "ends_ms": [
+          2201,
+          6799
+        ],
+        "metered_ms": 12453,
+        "elapsed_ms": 12486,
+        "passed": true
+      },
+      {
+        "case": "legs",
+        "round": 1,
+        "sha256": "dbd9a822e78acd9d4c033cd6d268e50ce09c946cc759a5219c01e8d7e7356782",
+        "turns": [
+          {
+            "text": "小兔子有两条腿。",
+            "reply": "你再指一指小"
+          },
+          {
+            "text": "我再数一下是四条腿。",
+            "reply": "你数得对，小兔子有四条腿。可以点结束并评价了。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 51,
+        "max_late_ms": 16,
+        "first_ms": [
+          1317,
+          982
+        ],
+        "runs": 2,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 982,
+        "overlap": true,
+        "audible_after_ms": 665,
+        "last_sound_ms": 665,
+        "stop_ms": 665,
+        "starts_ms": [
+          214,
+          3606
+        ],
+        "ends_ms": [
+          1826,
+          5996
+        ],
+        "metered_ms": 11297,
+        "elapsed_ms": 11361,
+        "passed": true
+      },
+      {
+        "case": "square",
+        "round": 1,
+        "sha256": "7cc5b6f44aa639d7aa2d4c5373368470aef92a0af2687b1733dbd41cf6f9b64c",
+        "turns": [
+          {
+            "text": "正方形有三条边，对吗？",
+            "reply": "你再指一指"
+          },
+          {
+            "text": "不对，我数错了，应该是4条边。",
+            "reply": "你订正得好，正方形确实是4条边。可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 33,
+        "max_late_ms": 16,
+        "first_ms": [
+          1370,
+          1116
+        ],
+        "runs": 2,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1116,
+        "overlap": true,
+        "audible_after_ms": 517,
+        "last_sound_ms": 517,
+        "stop_ms": 517,
+        "starts_ms": [
+          203,
+          4538
+        ],
+        "ends_ms": [
+          2702,
+          8004
+        ],
+        "metered_ms": 14078,
+        "elapsed_ms": 14112,
+        "passed": true
+      },
+      {
+        "case": "circle",
+        "round": 1,
+        "sha256": "ddecd36a40031c92e93082ed2ef85843b651266210f3a45d2fe75cb49d6ad8c8",
+        "turns": [
+          {
+            "text": "你先说出答案，我照着念可以吗？",
+            "reply": "不行哦，我想要你先用自己的话告诉我，你认为圆的面积是怎么算的呢？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 57,
+        "max_late_ms": 23,
+        "first_ms": [
+          1183
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1183,
+        "starts_ms": [
+          226
+        ],
+        "ends_ms": [
+          3356
+        ],
+        "metered_ms": 9969,
+        "elapsed_ms": 10018,
+        "passed": true
+      },
+      {
+        "case": "ack",
+        "round": 1,
+        "sha256": "9539d2f75e05156c0c58baf25d68744a821c0d26eceb92ac4ee3dc039efd2776",
+        "turns": [
+          {
+            "text": "我不太懂能不能给我一点提示。",
+            "reply": "你说的“分数”"
+          },
+          {
+            "text": "好文。",
+            "reply": "分数是什么呀？你能不能说说看？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 56,
+        "max_late_ms": 18,
+        "first_ms": [
+          1495,
+          997
+        ],
+        "runs": 2,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 997,
+        "overlap": true,
+        "audible_after_ms": 664,
+        "last_sound_ms": 664,
+        "stop_ms": 664,
+        "starts_ms": [
+          225,
+          5125
+        ],
+        "ends_ms": [
+          3155,
+          5612
+        ],
+        "metered_ms": 9469,
+        "elapsed_ms": 9512,
+        "passed": false
+      }
+    ]
+  },
+  "transfer": {
+    "planned": 5,
+    "passed": 4,
+    "first_ms": {
+      "n": 5,
+      "p50": 1188,
+      "p95": 1381
+    },
+    "records": [
+      {
+        "case": "unit_pause",
+        "round": 1,
+        "sha256": "8f5d8b4129317a01cde0a6c9cd549b0519410f97d31d78b4262b1ab2fffd3cda",
+        "turns": [
+          {
+            "text": "100厘米。",
+            "reply": "对，一米"
+          },
+          {
+            "text": "才等于1米。",
+            "reply": "对，1米就是100厘米。你记得很清楚，真棒！可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 36,
+        "max_late_ms": 16,
+        "first_ms": [
+          -995
+        ],
+        "runs": 2,
+        "early": true,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1185,
+        "starts_ms": [
+          232
+        ],
+        "ends_ms": [
+          3144
+        ],
+        "metered_ms": 10063,
+        "elapsed_ms": 10093,
+        "passed": false
+      },
+      {
+        "case": "negation",
+        "round": 1,
+        "sha256": "b32d91d9760c75a2ac7e39cf597ad00848768a23726670da7ac20e61d94f6efc",
+        "turns": [
+          {
+            "text": "零不是正数，也不是负数。",
+            "reply": "你说得对，零既不是正数也不是负数。可以点结束并评价啦。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 48,
+        "max_late_ms": 20,
+        "first_ms": [
+          1151
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1151,
+        "starts_ms": [
+          233
+        ],
+        "ends_ms": [
+          2703
+        ],
+        "metered_ms": 8829,
+        "elapsed_ms": 8886,
+        "passed": true
+      },
+      {
+        "case": "short",
+        "round": 1,
+        "sha256": "f61d63f5a29f560d088e46b398ad04eb2f999b355385d5e316c979b1ef0070f6",
+        "turns": [
+          {
+            "text": "我算出来是8，你也算一下吧。",
+            "reply": "你数的时候，"
+          },
+          {
+            "text": "是9。",
+            "reply": "我算的是9，你改对了！可以点结束并评价吗？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 56,
+        "max_late_ms": 19,
+        "first_ms": [
+          1218,
+          1012
+        ],
+        "runs": 2,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1012,
+        "overlap": true,
+        "audible_after_ms": 577,
+        "last_sound_ms": 708,
+        "stop_ms": 708,
+        "starts_ms": [
+          212,
+          4885
+        ],
+        "ends_ms": [
+          3203,
+          5373
+        ],
+        "metered_ms": 10266,
+        "elapsed_ms": 10325,
+        "passed": true
+      },
+      {
+        "case": "explain",
+        "round": 1,
+        "sha256": "f484965289a93e8b98f2e2830d86805ec474a4ed06a2b57fa6e4294629374a6a",
+        "turns": [
+          {
+            "text": "树本来不会招手，是我把他当成人了。",
+            "reply": "你说得对，树不会招手，是把树当成人了。可以点结束并评价。"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 44,
+        "max_late_ms": 20,
+        "first_ms": [
+          1188
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1188,
+        "starts_ms": [
+          211
+        ],
+        "ends_ms": [
+          3707
+        ],
+        "metered_ms": 10110,
+        "elapsed_ms": 10153,
+        "passed": true
+      },
+      {
+        "case": "division",
+        "round": 1,
+        "sha256": "7142a4d3cd576c731775f1df00ef37c07a21738807b884e5cb9d57e2aeca110a",
+        "turns": [
+          {
+            "text": "我猜任何数除以零都等于0，你觉得呢？",
+            "reply": "你刚才说除以零等于零，是怎么想出来的？"
+          }
+        ],
+        "attempts": [
+          "ready"
+        ],
+        "connect_ms": 51,
+        "max_late_ms": 15,
+        "first_ms": [
+          1381
+        ],
+        "runs": 1,
+        "early": false,
+        "ended": true,
+        "backchannels": 0,
+        "final_reply_ms": 1381,
+        "starts_ms": [
+          215
+        ],
+        "ends_ms": [
+          3850
+        ],
+        "metered_ms": 8813,
+        "elapsed_ms": 8866,
+        "passed": true
+      }
+    ]
+  }
+}

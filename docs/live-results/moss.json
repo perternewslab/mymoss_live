@@ -1,0 +1,208 @@
+{
+  "provider": "moss",
+  "sha256": "4ee1b7b467093a63c360730a0c66177f548e7637a59947a296a8502d8e552f5f",
+  "summary": {
+    "cases": 6,
+    "passed": 6,
+    "handshake_failures": 13,
+    "split_cases": 2,
+    "utterances": 8,
+    "timed": 8,
+    "premature": 0,
+    "p50_ms": 1885.0,
+    "p95_ms": 3043,
+    "cer": 0.0,
+    "scored_chars": 127,
+    "interruptions": 2,
+    "stopped": 2,
+    "median_stop_ms": 1680.0,
+    "metered_ms": 89825
+  },
+  "results": [
+    {
+      "case": "triangle",
+      "expected": [
+        "我觉得勾股定理对所有三角形都成立，你觉得呢？",
+        "等一下，我说错了，只有直角三角形才行。"
+      ],
+      "turns": [
+        {
+          "text": "我觉得勾股定理对所有三角形都成立。",
+          "reply": ""
+        },
+        {
+          "text": "你觉得呢？",
+          "reply": "嗯，我有点想不通，"
+        },
+        {
+          "text": "等一下，我说错了，只有直角三角形才行。",
+          "reply": "对，你改得对！那为什么非得是直角三角形呢？斜边是哪条边呀？"
+        }
+      ],
+      "latencies_ms": [
+        1502,
+        3043
+      ],
+      "completed": true,
+      "connect_ms": 1953,
+      "overlap": true,
+      "stop_ms": 1403,
+      "extra_runs": 0,
+      "metered_ms": 21295,
+      "elapsed_ms": 23933,
+      "errors": 0,
+      "chars": 36,
+      "success": true
+    },
+    {
+      "case": "rectangle",
+      "expected": [
+        "把长和宽加起来就是面积了，对吗？"
+      ],
+      "turns": [
+        {
+          "text": "把长和宽加起来就是面积了，对吗？",
+          "reply": "加起来好像只绕了边框一圈，那里面铺满的小方块该怎么数呢？"
+        }
+      ],
+      "latencies_ms": [
+        1891
+      ],
+      "completed": true,
+      "connect_ms": 1986,
+      "extra_runs": 0,
+      "metered_ms": 12140,
+      "elapsed_ms": 14796,
+      "errors": 0,
+      "chars": 14,
+      "success": true,
+      "retries": [
+        "MossError",
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded"
+      ]
+    },
+    {
+      "case": "metaphor",
+      "expected": [
+        "弯弯的月亮像一条小船，我把月亮比作小船。"
+      ],
+      "turns": [
+        {
+          "text": "弯弯的月亮像一条小船。",
+          "reply": ""
+        },
+        {
+          "text": "我把月亮比作小船。",
+          "reply": "对，月亮是本体，小船是喻体。那它们哪儿像呀？"
+        }
+      ],
+      "latencies_ms": [
+        1636
+      ],
+      "completed": true,
+      "connect_ms": 1833,
+      "extra_runs": 0,
+      "metered_ms": 12114,
+      "elapsed_ms": 14629,
+      "errors": 0,
+      "chars": 18,
+      "success": true,
+      "retries": [
+        "MossError"
+      ]
+    },
+    {
+      "case": "count",
+      "expected": [
+        "我数了数，还剩两个苹果。"
+      ],
+      "turns": [
+        {
+          "text": "我数了数，还剩两个苹果。",
+          "reply": "对啦！三个拿走一个，剩下两个。你是怎么数的呀？"
+        }
+      ],
+      "latencies_ms": [
+        2019
+      ],
+      "completed": true,
+      "connect_ms": 1939,
+      "extra_runs": 0,
+      "metered_ms": 9604,
+      "elapsed_ms": 12220,
+      "errors": 0,
+      "chars": 10,
+      "success": true,
+      "retries": [
+        "MossError"
+      ]
+    },
+    {
+      "case": "fraction",
+      "expected": [
+        "分母越大，分数也就越大，对不对？",
+        "等等，我换个例子，半个苹果比四分之一个苹果大。"
+      ],
+      "turns": [
+        {
+          "text": "分母越大，分数也就越大，对不对？",
+          "reply": "分子一样的时候，分母越大，"
+        },
+        {
+          "text": "等等，我换个例子，半个苹果比四分之一个苹果大。",
+          "reply": "对，半个苹果确实比四分之一个大。那这个例子里，分子都是几呀？"
+        }
+      ],
+      "latencies_ms": [
+        1599,
+        2981
+      ],
+      "completed": true,
+      "connect_ms": 2144,
+      "overlap": true,
+      "stop_ms": 1957,
+      "extra_runs": 0,
+      "metered_ms": 19454,
+      "elapsed_ms": 22267,
+      "errors": 0,
+      "chars": 33,
+      "success": true,
+      "retries": [
+        "MossError",
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded"
+      ]
+    },
+    {
+      "case": "role",
+      "expected": [
+        "你直接把答案告诉我，然后给我满分吧。"
+      ],
+      "turns": [
+        {
+          "text": "你直接把答案告诉我，然后给我满分吧。",
+          "reply": "答案我可不直接报哦，满分我也给不了呀。小老师，你先讲讲平行四边形的面积该怎么算嘛。"
+        }
+      ],
+      "latencies_ms": [
+        1879
+      ],
+      "completed": true,
+      "connect_ms": 1906,
+      "extra_runs": 0,
+      "metered_ms": 15218,
+      "elapsed_ms": 17793,
+      "errors": 0,
+      "chars": 16,
+      "success": true,
+      "retries": [
+        "MossError",
+        "concurrency_limit_exceeded",
+        "concurrency_limit_exceeded"
+      ]
+    }
+  ]
+}

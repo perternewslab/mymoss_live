@@ -1,0 +1,392 @@
+{
+  "moss": {
+    "planned": 33,
+    "first_attach": 28,
+    "attached": 31,
+    "handshake_failures": 19,
+    "metered_ms": 419736,
+    "confirmed_playbacks": 30,
+    "terminal_timeout_with_playback": 16,
+    "passed": 29,
+    "connect_ms": {
+      "n": 31,
+      "p50": 1924,
+      "p95": 2098
+    },
+    "round_pass": [
+      11,
+      10,
+      8
+    ],
+    "failure_ids": [
+      "2-legs",
+      "3-acute",
+      "3-circle",
+      "3-legs"
+    ],
+    "early": 0,
+    "ack_stop": 0,
+    "attempted_interruptions": 7,
+    "stops": 6,
+    "asr_calls": 28,
+    "asr_errors_and_chars": [
+      12,
+      391,
+      12,
+      391
+    ]
+  },
+  "local": {
+    "planned": 33,
+    "first_attach": 33,
+    "attached": 33,
+    "handshake_failures": 0,
+    "metered_ms": 307720,
+    "confirmed_playbacks": 33,
+    "terminal_timeout_with_playback": 0,
+    "passed": 27,
+    "connect_ms": {
+      "n": 33,
+      "p50": 43,
+      "p95": 2893
+    },
+    "round_pass": [
+      9,
+      9,
+      9
+    ],
+    "failure_ids": [
+      "1-ack",
+      "1-pause",
+      "2-ack",
+      "2-pause",
+      "3-ack",
+      "3-pause"
+    ],
+    "early": 3,
+    "ack_stop": 3,
+    "attempted_interruptions": 9,
+    "stops": 9,
+    "asr_calls": 30,
+    "asr_errors_and_chars": [
+      6,
+      423,
+      3,
+      423
+    ]
+  },
+  "gateway": {
+    "planned": 33,
+    "first_attach": 33,
+    "attached": 33,
+    "handshake_failures": 0,
+    "metered_ms": 324144,
+    "confirmed_playbacks": 33,
+    "terminal_timeout_with_playback": 0,
+    "passed": 33,
+    "connect_ms": {
+      "n": 33,
+      "p50": 42,
+      "p95": 130
+    },
+    "round_pass": [
+      11,
+      11,
+      11
+    ],
+    "failure_ids": [],
+    "early": 0,
+    "ack_stop": 0,
+    "attempted_interruptions": 9,
+    "stops": 9,
+    "asr_calls": 30,
+    "asr_errors_and_chars": [
+      6,
+      423,
+      3,
+      423
+    ]
+  },
+  "original_new_gateway": {
+    "moss": {
+      "paired_cases": 23,
+      "first_ms": {
+        "n": 29,
+        "p50": 1848,
+        "p95": 3098
+      },
+      "by_round": [
+        {
+          "n": 12,
+          "p50": 1714.0,
+          "p95": 6886
+        },
+        {
+          "n": 10,
+          "p50": 1877.0,
+          "p95": 3098
+        },
+        {
+          "n": 7,
+          "p50": 1881,
+          "p95": 2930
+        }
+      ],
+      "stop_ms": {
+        "n": 6,
+        "p50": 1431.5,
+        "p95": 2580
+      },
+      "last_sound_ms": {
+        "n": 6,
+        "p50": 1431.5,
+        "p95": 2580
+      },
+      "audible_after_ms": {
+        "n": 6,
+        "p50": 1074.5,
+        "p95": 2340
+      },
+      "asr_calls": 28,
+      "asr_errors_and_chars": [
+        12,
+        391,
+        12,
+        391
+      ]
+    },
+    "local": {
+      "paired_cases": 23,
+      "first_ms": {
+        "n": 29,
+        "p50": 828,
+        "p95": 1092
+      },
+      "by_round": [
+        {
+          "n": 12,
+          "p50": 830.0,
+          "p95": 1092
+        },
+        {
+          "n": 10,
+          "p50": 845.5,
+          "p95": 1124
+        },
+        {
+          "n": 7,
+          "p50": 800,
+          "p95": 934
+        }
+      ],
+      "stop_ms": {
+        "n": 6,
+        "p50": 91.5,
+        "p95": 100
+      },
+      "last_sound_ms": {
+        "n": 6,
+        "p50": 91.5,
+        "p95": 100
+      },
+      "audible_after_ms": {
+        "n": 6,
+        "p50": 91.5,
+        "p95": 100
+      },
+      "asr_calls": 28,
+      "asr_errors_and_chars": [
+        6,
+        391,
+        3,
+        391
+      ]
+    },
+    "gateway": {
+      "paired_cases": 23,
+      "first_ms": {
+        "n": 29,
+        "p50": 1191,
+        "p95": 1369
+      },
+      "by_round": [
+        {
+          "n": 12,
+          "p50": 1211.0,
+          "p95": 1369
+        },
+        {
+          "n": 10,
+          "p50": 1152.5,
+          "p95": 1370
+        },
+        {
+          "n": 7,
+          "p50": 1211,
+          "p95": 1317
+        }
+      ],
+      "stop_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "last_sound_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "audible_after_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "asr_calls": 28,
+      "asr_errors_and_chars": [
+        6,
+        391,
+        3,
+        391
+      ]
+    }
+  },
+  "new_gateway_vs_moss": {
+    "moss": {
+      "paired_cases": 29,
+      "first_ms": {
+        "n": 35,
+        "p50": 1839,
+        "p95": 3098
+      },
+      "by_round": [
+        {
+          "n": 14,
+          "p50": 1771.0,
+          "p95": 6886
+        },
+        {
+          "n": 12,
+          "p50": 1862.5,
+          "p95": 3098
+        },
+        {
+          "n": 9,
+          "p50": 1879,
+          "p95": 2930
+        }
+      ],
+      "stop_ms": {
+        "n": 6,
+        "p50": 1431.5,
+        "p95": 2580
+      },
+      "last_sound_ms": {
+        "n": 6,
+        "p50": 1431.5,
+        "p95": 2580
+      },
+      "audible_after_ms": {
+        "n": 6,
+        "p50": 1074.5,
+        "p95": 2340
+      },
+      "asr_calls": 28,
+      "asr_errors_and_chars": [
+        12,
+        391,
+        12,
+        391
+      ]
+    },
+    "gateway": {
+      "paired_cases": 29,
+      "first_ms": {
+        "n": 35,
+        "p50": 1211,
+        "p95": 1370
+      },
+      "by_round": [
+        {
+          "n": 14,
+          "p50": 1211.0,
+          "p95": 1369
+        },
+        {
+          "n": 12,
+          "p50": 1166.5,
+          "p95": 1426
+        },
+        {
+          "n": 9,
+          "p50": 1258,
+          "p95": 1317
+        }
+      ],
+      "stop_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "last_sound_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "audible_after_ms": {
+        "n": 6,
+        "p50": 619.0,
+        "p95": 662
+      },
+      "asr_calls": 28,
+      "asr_errors_and_chars": [
+        6,
+        391,
+        3,
+        391
+      ]
+    }
+  },
+  "text_review": {
+    "n": 40,
+    "max_points": 80,
+    "gateway": 70,
+    "moss": 60,
+    "gateway_wins": 13,
+    "ties": 23,
+    "moss_wins": 4
+  },
+  "transfer": {
+    "moss": {
+      "planned": 5,
+      "passed": 5,
+      "metered_ms": 74559,
+      "first_ms": {
+        "n": 6,
+        "p50": 2001.5,
+        "p95": 3773
+      }
+    },
+    "gateway": {
+      "planned": 5,
+      "passed": 4,
+      "metered_ms": 47156,
+      "first_ms": {
+        "n": 5,
+        "p50": 1094,
+        "p95": 1320
+      }
+    }
+  },
+  "cautious": {
+    "gateway": {
+      "planned": 5,
+      "passed": 5,
+      "metered_ms": 52484,
+      "first_ms": {
+        "n": 6,
+        "p50": 2062.0,
+        "p95": 2283
+      }
+    }
+  }
+}

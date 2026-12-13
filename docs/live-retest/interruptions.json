@@ -1,0 +1,210 @@
+[
+  {
+    "voice": "Huihui",
+    "text": "嗯嗯。",
+    "sha256": "335c1531b775707e38bbb6e4fa86d7f79607ebda0608257422673b6fdafb7056",
+    "expected_stop": false,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Hanhan",
+    "text": "好的。",
+    "sha256": "b6acc59d99b207cc365c4c09ab1c764fb8820e2ffd59dc48bf52e0c25c661d97",
+    "expected_stop": false,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "voice": "Zira",
+    "text": "Okay.",
+    "sha256": "5237b9762c5d9d98b5e3e3d188f2bae08bb67c762b64ede16bf7ede8f60ed094",
+    "expected_stop": false,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Huihui",
+    "text": "是九！",
+    "sha256": "1da3b2807349632686dce093edc6892224be720cd67e3eb935b1e10edd7b091a",
+    "expected_stop": true,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Huihui",
+    "text": "停！",
+    "sha256": "5cf8d84ddc3184c4eb8a4bbd4848fff3763691821ecc076f79eefe6dffaf597c",
+    "expected_stop": true,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Hanhan",
+    "text": "等一下。",
+    "sha256": "be058a78281ce67f147fc78b4d9da47bfa8eb5a949a80d4aeae1aeda543c98a8",
+    "expected_stop": true,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Hanhan",
+    "text": "不对。",
+    "sha256": "a768662a31658b4d05c16f99eded696d39ba7ac7a91df2ba5c5b75bb98bf6489",
+    "expected_stop": true,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "voice": "Zira",
+    "text": "Stop!",
+    "sha256": "0add415ef2eba1dbc18e2ef012fc4710ab612e151d354bda26c964bdbaffe2e9",
+    "expected_stop": true,
+    "offsets_ms": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28
+    ],
+    "stopped": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+]

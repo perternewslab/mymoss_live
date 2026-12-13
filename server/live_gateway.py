@@ -1,0 +1,918 @@
+"""Local-only Live WebSocket compatibility endpoint, independent of the household database.
+
+Run python -m server.live_gateway [--open]. The credential and browser launcher are
+generated under data/live-gateway, outside all HTTP document roots.
+
+The bearer authorizes the local operator. The URL user is a trusted namespace
+under that credential, never an authentication mechanism. Each browser bootstrap
+gets a separate namespace. The default memory_scope=session isolates each chat.
+When explicitly attaching with memory_scope=user and a nonempty URL user, only
+the last 64 transcript entries are shared. No images, camera, screen or interpreter
+traffic can enter that scope. History is RAM-only and expires after 30 minutes
+detached, sooner at capacity (32 sessions) or on restart. To erase a user's shared
+history send session.memory.clear while idle or session.close with forget=true.
+Client function results may arrive during playback. When resuming via call_ids
+wait for the previous audio response to finish or handle response_busy.
+GET /v1/audio/voices lists the gateway's registered local voices. Send
+change_voice with one of their IDs; each change applies to subsequent turns.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import hmac
+import http.client
+import json
+import math
+import secrets
+import socket
+import time
+import webbrowser
+from collections import deque
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import live
+from .config import ROOT
+from .live_sessions import Invalid, Scenario, Sessions, Wake, check, error, event, message
+
+HOME = ROOT / "data/live-gateway"
+STATIC = ROOT / "web/live-demo"
+PORT = 18770
+MODEL = "moss-live-1.1"
+MAX_SECONDS = 3600
+RECEIPTS = {"playback.completed", "playback.chunk.completed", "playback.stopped"}
+APPENDS = {"session.instructions.append", "session.thinking.append", "session.commentary.append"}
+
+
+def _text(data):
+    check(isinstance(data, str) and len(data) <= 12 * 1024 * 1024)
+    try:
+        frame = json.loads(data)
+        check(isinstance(frame, dict) and isinstance(frame.get("action"), str))
+        if "event_id" in frame:
+            key = frame["event_id"]
+            check(isinstance(key, str) and 1 <= len(key.encode()) <= 256, "invalid_event_id")
+        # Reject NaN, Infinity and unpaired surrogates before any downstream logging/encoding.
+        json.dumps(frame, ensure_ascii=False, allow_nan=False).encode()
+        return frame
+    except Invalid:
+        raise
+    except (ValueError, RecursionError):
+        raise Invalid() from None
+
+
+def _number(value, low, high):
+    return type(value) in (float, int) and low <= value <= high and math.isfinite(value)
+
+
+def _validate_reply(frame):
+    response = frame.get("response")
+    code = "invalid_response_request"
+    check(isinstance(response, dict) and set(response) <= {"speech", "instructions", "interrupt"}, code)
+    check(type(response.get("interrupt", False)) is bool, code)
+    check(("speech" in response) != ("instructions" in response), code)
+    key = "speech" if "speech" in response else "instructions"
+    text = response[key]
+    check(isinstance(text, str) and text.strip() and len(text) <= (2000 if key == "speech" else 4000), code)
+    return {key: text, "event_id": frame.get("event_id")}
+
+
+class Access:
+    """The CLI secret is never included in the browser. Each WS upgrade consumes a ticket."""
+
+    def __init__(self, token, port, launcher, voices):
+        self.token = token
+        self.host = f"127.0.0.1:{port}"
+        self.origin = "http://" + self.host
+        self.launcher = launcher
+        registered = int(time.time())
+        self.voices = [dict(v, object="audio.voice", created_at=registered) for v in voices]
+        self.browsers = {}
+        self.tickets = {}
+        self.rotate()
+
+    def rotate(self):
+        self.code = secrets.token_urlsafe(32)
+        if self.launcher:
+            link = f"{self.origin}/#{self.code}"
+            page = (
+                f'<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+                f'<meta http-equiv="refresh" content="0;url={link}"><a href="{link}">打开本机语音</a>'
+            ).encode()
+            self.fingerprint = hashlib.sha256(page).hexdigest()
+            self.launcher.write_bytes(page)
+
+    def local(self, request):
+        return (
+            request.client
+            and request.client.host == "127.0.0.1"
+            and request.headers.getlist("host") == [self.host]
+            and request.headers.getlist("origin") in ([], [self.origin])
+        )
+
+    def operator(self, request):
+        auth = request.headers.getlist("authorization")
+        return len(auth) == 1 and hmac.compare_digest(auth[0].encode(), b"Bearer " + self.token.encode())
+
+    async def catalog(self, request: Request):
+        if not self.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        params = request.query_params
+        try:
+            check(set(params) <= {"limit", "offset", "after", "status"})
+            check(len(params.multi_items()) == len(params))
+            check(params.get("status", "ready") == "ready")
+            limit = int(params.get("limit", "20"))
+            offset = int(params.get("offset", "0"))
+            check(1 <= limit <= 150 and offset >= 0)
+            if "after" in params:
+                check("offset" not in params)
+                offset = [row["id"] for row in self.voices].index(params["after"]) + 1
+        except ValueError:
+            return JSONResponse(error("invalid_public_request")["data"], status_code=400)
+        data = self.voices[offset : offset + limit]
+        more = offset + len(data) < len(self.voices)
+        return {
+            "object": "list",
+            "data": data,
+            "has_more": more,
+            "first_id": data[0]["id"] if data else None,
+            "last_id": data[-1]["id"] if data else None,
+            "next_cursor": data[-1]["id"] if more else None,
+        }
+
+    def authorize(self, ws):
+        if not self.local(ws):
+            return False, None
+        if self.operator(ws):
+            return "operator", None
+        protocols = ws.scope.get("subprotocols", [])
+        if (
+            ws.headers.get("origin") == self.origin
+            and len(protocols) == 2
+            and protocols[0] == "live-v1"
+            and protocols[1].startswith("bearer.")
+        ):
+            ticket = protocols[1][7:]
+            expiry, browser = self.tickets.pop(ticket, (0, ""))
+            if min(expiry, self.browsers.get(browser, 0)) > time.monotonic():
+                return hashlib.sha256(browser.encode()).hexdigest(), "live-v1"
+        return False, None
+
+    async def ticket(self, request: Request):
+        if (
+            not self.local(request)
+            or request.headers.get("origin") != self.origin
+            or (request.headers.get("x-local-live") != "1")
+        ):
+            return Response(status_code=403)
+        body = bytearray()
+        async for part in request.stream():
+            body.extend(part)
+            if len(body) > 1024:
+                return Response(status_code=413)
+        try:
+            code = json.loads(body or b"{}").get("code", "")
+            valid_code = hmac.compare_digest(code.encode(), self.code.encode())
+        except (ValueError, AttributeError, RecursionError):
+            return Response(status_code=400)
+        now = time.monotonic()
+        browser = request.cookies.get("live_ui")
+        if valid_code:
+            self.rotate()
+            browser = secrets.token_urlsafe(32)
+            self.browsers[browser] = now + 8 * 3600
+            if len(self.browsers) > 8:
+                self.browsers.pop(next(iter(self.browsers)))
+        if self.browsers.get(browser, 0) <= now:
+            return Response(status_code=403)
+        ticket = secrets.token_urlsafe(32)
+        self.tickets[ticket] = (now + 30, browser)
+        if len(self.tickets) > 64:
+            self.tickets.pop(next(iter(self.tickets)))
+        response = JSONResponse({"ticket": ticket, "expires_in": 30, "voices": self.voices})
+        if valid_code:
+            response.set_cookie(
+                "live_ui", browser, max_age=8 * 3600, httponly=True, samesite="strict", path="/local/ticket"
+            )
+        return response
+
+
+class Relay:
+    """One authoritative event loop per connection, with no audio sent to any upstream."""
+
+    def __init__(self, socket, connection, history, sessions, interpretation=None):
+        self.ws, self.conn, self.history = socket, connection, history
+        self.sessions = sessions
+        self.interpretation = interpretation
+        self.mic = self.tagged = False
+        self.started = self.activity = time.monotonic()
+        self.paused = None
+        self.interacted = False
+        self.queued = deque()
+        self.run = self.client_event = self.input_item = self.turn_id = None
+        self.forget = False
+        self.caption = ""
+        self.receipts = deque()
+        self.playback = "client"
+        self.output = {"volume_db": 0, "speed": 1, "delivery_lead_ms": 0}
+        self.rate = 48000
+        self.video = {}
+        self.image_item = None
+        self.video_codecs = []
+        self.enabled = set()
+        self.video_started = None
+        self.video_elapsed = 0
+        self.zone = None
+        self.clock_ms = self.start_ms = self.end_ms = self.pts_ms = 0
+
+    @property
+    def busy(self):
+        return self.run or self.conn.listening or self.conn.speaking
+
+    def configure(self):
+        prefs = self.history.config
+        prompt = prefs.prompt()
+        if self.history.facts:
+            prompt = "背景资料\n" + self.history.facts + "\n" + prompt
+        if self.zone:
+            prompt = "设备当地时间 " + datetime.now(self.zone).isoformat(timespec="minutes") + "\n" + prompt
+        self.conn.update_prompt(prompt)
+        self.conn.set_scenario(
+            preset=(prefs.scenario or Scenario()).preset,
+            vad_threshold=(prefs.wake_policy or Wake()).vad_threshold,
+        )
+
+    async def emit(self, action, **data):
+        await self.ws.send_json(event(action, **data))
+
+    async def send_events(self, events):
+        for frame in events:
+            await self.ws.send_json(frame)
+        return not any(frame["action"] == "error" for frame in events)
+
+    async def pause(self, reason):
+        if self.paused is None:
+            self.paused = time.monotonic()
+            cfg = self.history.config
+            self.conn.set_paused(True, vision=(cfg.wake_policy or Wake()).type == "speech_and_vision")
+            await self.emit(
+                "session.paused",
+                reason=reason,
+                idle_timeout_s=cfg.idle_timeout_s or 0,
+                wake_policy=(cfg.wake_policy or Wake()).model_dump(),
+            )
+
+    async def resume(self, reason):
+        self.activity = time.monotonic()
+        if reason != "disabled":
+            self.interacted = True
+        if self.paused is not None:
+            duration = int(1000 * (self.activity - self.paused))
+            self.paused = None
+            self.conn.set_paused(False)
+            await self.emit("session.resumed", reason=reason, paused_ms=duration)
+
+    async def update(self, frame):
+        changes = frame.get("session")
+        try:
+            prefs = self.history.config.updated(changes)
+        except Invalid as invalid:
+            await self.emit("session.updated", error=invalid.code)
+            return
+        if "tools" in changes and not await self.send_events(await self.conn.tools(frame)):
+            return
+        self.history.config = prefs
+        self.configure()
+        names = [tool.get("name") for tool in prefs.tools]
+        await self.emit(
+            "session.updated", error="", tools=names, reply_language=prefs.reply_language or "auto"
+        )
+        if prefs.wake_policy and prefs.wake_policy.type != "none" and not self.interacted:
+            await self.pause("wait_for_speech")
+        elif (prefs.wake_policy and prefs.wake_policy.type == "none") or not prefs.idle_timeout_s:
+            await self.resume("disabled")
+
+    async def configure_media(self, frame):
+        settings = {k: v for k, v in frame.items() if k != "action"}
+        error_message = ""
+        try:
+            check(set(settings) <= {"profile", "output_audio", "input_audio", "playback", "video"})
+            check(not self.busy and settings.get("profile", "standard") == "standard")
+            outgoing = settings.get("output_audio", {})
+            incoming = settings.get("input_audio", {})
+            for side in (incoming, outgoing):
+                check(isinstance(side, dict) and set(side) <= {"format", "sample_rate"})
+                check(side.get("format", "pcm16") == "pcm16")
+            check(incoming.get("sample_rate", 16000) == 16000)
+            rate = outgoing.get("sample_rate", self.rate)
+            check(type(rate) is int and rate in (16000, 24000, 48000))
+            playback = settings.get("playback", self.playback)
+            check(playback in ("client", "server"))
+            if "video" in settings:
+                check(not self.interpretation and self.tagged and self.history.memory_scope == "session")
+                result = await self.conn.media(frame)
+                if result and result[0]["action"] == "error":
+                    await self.send_events(result)
+                    return
+                check(result and result[0]["action"] == "media.configured")
+                data = result[0]["data"]
+                check(not data.get("error") and data.get("video"))
+                self.video = data["video"]
+                self.video_codecs = data.get("available", {}).get("video_codecs", [])
+            self.rate, self.playback = rate, playback
+        except Invalid:
+            error_message = "unsupported or invalid media configuration"
+        audio = {"format": "pcm16", "channels": 1, "framing": "s16le"}
+        await self.emit(
+            "media.configured",
+            error=error_message,
+            profile="standard" if self.rate == 48000 and self.playback == "client" else "custom",
+            input_audio={**audio, "sample_rate": 16000},
+            output_audio={**audio, "sample_rate": self.rate},
+            playback=self.playback,
+            available=dict(
+                output_audio=["pcm16"],
+                input_audio=["pcm16"],
+                profiles=["standard"],
+                video_codecs=self.video_codecs,
+            ),
+            **({} if self.interpretation else {"video": self.video}),
+        )
+
+    async def media_state(self, frame):
+        if frame["action"] == "video.state":
+            source = frame.get("source")
+            check(source in ("camera", "screen") and type(frame.get("enabled")) is bool)
+            check(not frame["enabled"] or self.video.get("stream", {}).get("codec"))
+        if not await self.send_events(await self.conn.media(frame)):
+            return
+        if frame["action"] == "video.state":
+            if frame["enabled"]:
+                if not self.enabled:
+                    self.video_started = time.monotonic()
+                self.enabled.add(source)
+            else:
+                self.enabled.discard(source)
+                if self.video_started is not None and not self.enabled:
+                    self.video_elapsed += time.monotonic() - self.video_started
+                    self.video_started = None
+
+    def discard_pictures(self):
+        if self.image_item and self.conn.video:
+            self.conn.video.clear_pictures()
+        self.image_item = None
+
+    async def item(self, frame):
+        action = frame["action"]
+        if action == "conversation.item.create":
+            payload = frame.get("item")
+            if isinstance(payload, dict) and payload.get("type") == "function_call_output":
+                await self.send_events(await self.conn.tools(frame))
+                return
+            key, role, text, images = message(payload)
+            self.history.check_edit(key, role)
+            check(not images or self.history.memory_scope == "session", "invalid_item")
+            if images and not await self.send_events(await self.conn.media(frame)):
+                return
+            replaced = key in self.history.items
+            record = self.history.write(role, text, key=key)
+            if images:
+                self.image_item = record["id"]
+            elif self.image_item and self.image_item == key:
+                self.discard_pictures()
+            await self.emit(
+                "conversation.item.created",
+                type="conversation.item.created",
+                item={k: record[k] for k in ("id", "role", "type")},
+                replaced=replaced,
+            )
+        else:
+            key = frame.get("item_id")
+            check(isinstance(key, str) and key in self.history.items, "unknown_item")
+            if action == "conversation.item.retrieve":
+                await self.emit("conversation.item.retrieved", item=self.history.items[key])
+                return
+            self.history.items.pop(key)
+            if self.image_item == key:
+                self.discard_pictures()
+            await self.emit("conversation.item.deleted", item_id=key)
+        if not self.busy:
+            self.conn.turns[:] = self.history.turns()
+        await self.resume("client")
+
+    async def respond(self, frame):
+        response = frame.get("response")
+        if isinstance(response, dict) and "call_ids" in response:
+            await self.send_events(await self.conn.tools(frame))
+            return
+        request = _validate_reply(frame)
+        if self.busy:
+            check(len(self.queued) < 8, "response_queue_full")
+            if response.get("interrupt") and not self.conn.listening:
+                self.conn.interrupt()
+                self.queued.appendleft(request)
+            else:
+                self.queued.append(request)
+        else:
+            await self.resume("client")
+            await self.conn.create_response(**request)
+
+    async def cancel(self, frame):
+        key, run = frame.get("event_id"), frame.get("run_id")
+        check(not (key and run) and (run is None or isinstance(run, str)))
+        if key:
+            for request in self.queued:
+                if request["event_id"] == key:
+                    self.queued.remove(request)
+                    await self.emit("response.cancelled", client_event_id=key)
+                    return
+        check(
+            self.run and (run is None or run == self.run) and (key is None or key == self.client_event),
+            "unknown_response",
+        )
+        self.conn.interrupt()
+
+    async def control(self, frame):
+        action = frame["action"]
+        if self.interpretation:
+            check(
+                action in RECEIPTS | {"ping", "mic_state", "media.mode", "media.configure"}, "invalid_request"
+            )
+        if action == "ping":
+            value = frame.get("timestamp", 0)
+            check(type(value) in (float, int))
+            await self.emit("pong", client_timestamp=value, server_recv_timestamp=int(time.time() * 1000))
+        elif action == "mic_state":
+            check(type(frame.get("enabled")) is bool)
+            self.mic = frame["enabled"]
+            if not self.mic:
+                self.conn.reset_mic()
+        elif action == "session.update":
+            await self.update(frame)
+        elif action == "change_voice":
+            name = frame.get("voice_name")
+            check(isinstance(name, str) and name in self.ws.app.state.voice_ids, "unsupported_voice")
+            self.conn.set_voice(name)
+            self.history.voice = name
+            await self.emit("voice_changed", name=name)
+        elif action == "session.memory.clear":
+            check(self.history.memory_scope == "user", "invalid_memory_scope")
+            check(not self.busy and not self.queued and self.conn.events.empty(), "response_busy")
+            if self.history.voice:
+                self.conn.set_voice("local-melo")
+            self.sessions.clear(self.history)
+            self.conn.turns.clear()
+            self.zone = None
+            self.configure()
+            await self.conn.tools({"action": "session.update", "session": {"tools": []}})
+            await self.resume("disabled")
+            await self.emit("session.memory.cleared", memory_scope="user")
+        elif action in RECEIPTS:
+            if self.playback == "client":
+                if self.interpretation and "turn_id" not in frame:
+                    frame["turn_id"] = self.turn_id
+                try:
+                    receipt = live._receipt(frame)
+                except HTTPException:
+                    raise Invalid() from None
+                await self.conn.send(receipt)
+        elif action == "media.mode":
+            check(frame.get("binary_protocol") == "tagged-v1")
+            self.tagged = True
+        elif action == "media.configure":
+            await self.configure_media(frame)
+        elif action == "media.output.configure":
+            check(len(frame) > 1 and set(frame) <= self.output.keys() | {"action"})
+            values = {key: frame.get(key, value) for key, value in self.output.items()}
+            check(_number(values["volume_db"], -20, 16) and _number(values["speed"], 0.5, 1.5))
+            lead = values["delivery_lead_ms"]
+            check(_number(lead, 0, 10000) and (not lead or lead >= 300))
+            self.conn.set_output(**values)
+            self.output = values
+            await self.emit("media.output.configured", **values)
+        elif action.startswith(("video.", "visual.")):
+            check(self.history.memory_scope == "session", "unsupported_control")
+            await self.media_state(frame)
+        elif action == "response.create":
+            await self.respond(frame)
+        elif action == "response.cancel":
+            await self.cancel(frame)
+        elif action in ("conversation.item.create", "conversation.item.delete", "conversation.item.retrieve"):
+            await self.item(frame)
+        elif action in APPENDS:
+            self.history.append(frame)
+            self.configure()
+            await self.emit(
+                action + "ed",
+                type=action + "ed",
+                client_event_id=frame.get("event_id", ""),
+                delegation_id=None,
+            )
+        elif action == "client_context.update":
+            context = frame.get("context")
+            try:
+                if context is None:
+                    self.zone = None
+                elif isinstance(context, dict) and set(context) == {"time_zone"}:
+                    self.zone = ZoneInfo(context["time_zone"])
+                else:
+                    raise ValueError()
+            except (TypeError, ValueError, ZoneInfoNotFoundError):
+                await self.emit(
+                    "client_context.updated", accepted=False, error="invalid or unsupported context"
+                )
+                return
+            self.configure()
+            await self.emit("client_context.updated", accepted=True, error="")
+        elif action.startswith("session.tool_task."):
+            await self.send_events(await self.conn.tools(frame))
+        else:
+            raise Invalid("unsupported_control")
+
+    async def binary(self, frame):
+        check(frame and (self.tagged or not self.interpretation))
+        if self.tagged and frame[0] != 0:
+            check(not self.interpretation and frame[0] in (5, 6, 7))
+            check(("camera" if frame[0] == 5 else "screen") in self.enabled)
+            if self.paused is None or (self.history.config.wake_policy or Wake()).type == "speech_and_vision":
+                await self.send_events(await self.conn.media(frame))
+            return
+        audio = frame[1:] if self.tagged else frame
+        check(0 < len(audio) <= 32000 and not len(audio) % 2)
+        if self.mic:
+            self.clock_ms += len(audio) / 32
+            check(self.clock_ms <= (time.monotonic() - self.started + 2) * 1000)
+            await self.conn.send(audio)
+
+    def schedule_receipt(self, data, duration_ms):
+        if self.playback != "server":
+            return
+        ids = {key: data[key] for key in ("run_id", "turn_id")}
+        due = max(time.monotonic(), self.receipts[-1][0] if self.receipts else 0)
+        if "chunk_id" in data:
+            ids.update(action="playback.chunk.completed", chunk_id=data["chunk_id"])
+        else:
+            ids["action"] = "playback.completed"
+        self.receipts.append((due + duration_ms / 1000, ids))
+
+    async def forward(self, frame):
+        check(isinstance(frame, dict))
+        action, data = frame["action"], dict(frame.get("data", {}))
+        if action == "input.speech.started":
+            await self.resume("speech")
+            self.start_ms = max(0, round(self.clock_ms) - 64)
+        elif action == "input.speech.stopped":
+            self.end_ms = round(self.clock_ms)
+        elif action in ("input.transcript.updated", "input.transcript.done"):
+            if action.endswith(".done") and data.get("text"):
+                self.input_item = self.history.write("user", data["text"])["id"]
+            if self.interpretation:
+                data.setdefault("audio_start_ms", self.start_ms)
+                if action.endswith(".done"):
+                    data.setdefault("audio_end_ms", self.end_ms)
+                else:
+                    data.setdefault("stable_text", "")
+        elif action == "input.completed":
+            data.setdefault("outcome", "response" if data.get("run_id") else "no_response")
+            if self.input_item:
+                data["item_id"], self.input_item = self.input_item, None
+        elif action == "response.created":
+            await self.resume("reply")
+            self.run, self.turn_id = data["run_id"], data["turn_id"]
+            self.client_event = data.get("client_event_id")
+            self.caption = ""
+            self.pts_ms = self.start_ms
+        elif action.startswith("output.transcript."):
+            self.caption = data.get("text", "")
+        elif action == "response.audio.context":
+            # The model emits context and PCM in pairs. Nothing else can interleave.
+            pcm = await asyncio.wait_for(self.conn.recv(), timeout=3)
+            check(isinstance(pcm, bytes) and len(pcm) % 2 == 0)
+            if self.rate != 48000:
+                import numpy as np
+
+                factor = 48000 // self.rate
+                samples = np.frombuffer(pcm, "<i2")
+                playable = samples[: len(samples) // factor * factor]
+                pcm = playable.reshape(-1, factor).mean(axis=1).astype("<i2").tobytes()
+            duration = len(pcm) * 500 / self.rate
+            data["duration_ms"] = duration
+            if self.interpretation:
+                data.setdefault("pts_ms", round(self.pts_ms))
+                self.pts_ms += duration
+            await self.emit(action, **data)
+            await self.ws.send_bytes(pcm)
+            self.schedule_receipt(data, duration)
+            return
+        elif action == "response.audio.done":
+            self.schedule_receipt(data, 0)
+        elif action == "response.audio.stop":
+            self.receipts = deque(r for r in self.receipts if r[1]["run_id"] != data["run_id"])
+        elif action in ("response.interrupted", "response.ended"):
+            # The internal engine emits an additional interrupted marker; public protocol has one terminal.
+            if action == "response.ended" and data.get("status") == "interrupted":
+                return
+            interrupted = action == "response.interrupted"
+            text = (
+                data.get("text", "")
+                if interrupted
+                else self.caption
+                if data.get("status") == "completed"
+                else ""
+            )
+            if text:
+                entry = self.history.write(
+                    "assistant", text, status="incomplete" if interrupted else "completed"
+                )
+                data["item_id"] = entry["id"]
+            self.run = self.client_event = None
+            self.activity = time.monotonic()
+            if not self.busy:
+                self.conn.turns[:] = self.history.turns()
+        if self.interpretation:
+            if action in ("input.completed", "response.created"):
+                return
+            if action.startswith("output.transcript.") or action == "response.audio.started":
+                data.setdefault("source_start_ms", self.start_ms)
+                data.setdefault("source_end_ms", self.end_ms)
+                if action.startswith("output.transcript."):
+                    data.setdefault("source_turn", self.turn_id)
+        await self.emit(action, **data)
+
+    async def tick(self):
+        now = time.monotonic()
+        if self.image_item and self.image_item not in self.history.items:
+            self.discard_pictures()
+        while self.receipts and self.receipts[0][0] <= now:
+            await self.conn.send(self.receipts.popleft()[1])
+        if self.queued and not self.busy:
+            await self.resume("client")
+            await self.conn.create_response(**self.queued.popleft())
+        idle = self.history.config.idle_timeout_s
+        if idle and not self.busy and now - self.activity >= idle:
+            await self.pause("idle_timeout")
+
+    async def serve(self):
+        self.conn.number = self.history.counter
+        self.conn.turns[:] = self.history.turns()
+        if self.interpretation:
+            self.conn.set_interpretation(*self.interpretation)
+        else:
+            self.configure()
+            if self.history.voice:
+                self.conn.set_voice(self.history.voice)
+            if self.history.config.tools:
+                await self.send_events(
+                    await self.conn.tools(
+                        {"action": "session.update", "session": {"tools": self.history.config.tools}}
+                    )
+                )
+        self.started = self.activity = time.monotonic()
+        await self.emit(
+            "session_attached",
+            session_id=self.history.id,
+            memory_scope=self.history.memory_scope,
+            delegation="none",
+        )
+        upload = asyncio.create_task(self.ws.receive())
+        download = asyncio.create_task(self.conn.recv())
+        try:
+            while True:
+                done, _ = await asyncio.wait(
+                    {upload, download}, timeout=0.02, return_when=asyncio.FIRST_COMPLETED
+                )
+                if download in done:
+                    await self.forward(download.result())
+                    download = asyncio.create_task(self.conn.recv())
+                if time.monotonic() - self.started >= MAX_SECONDS:
+                    await self.emit("session.closing", code="time_limit", reason="time_limit", reconnect=True)
+                    break
+                if upload in done:
+                    packet = upload.result()
+                    if packet["type"] == "websocket.disconnect":
+                        return
+                    try:
+                        if packet.get("bytes") is not None:
+                            await self.binary(packet["bytes"])
+                        else:
+                            frame = _text(packet.get("text"))
+                            if frame["action"] == "session.close":
+                                self.forget = frame.get("forget") is True
+                                break
+                            await self.control(frame)
+                    except Invalid as exc:
+                        await self.ws.send_json(error(exc.code))
+                    upload = asyncio.create_task(self.ws.receive())
+                await self.tick()
+            end = time.monotonic()
+            if self.video_started is not None:
+                self.video_elapsed += end - self.video_started
+            # No playback waits during close. Flush any final microphone segment before the receipt.
+            download.cancel()
+            await asyncio.gather(download, return_exceptions=True)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(4):
+                    if not download.cancelled():
+                        await self.forward(download.result())
+                    await self.conn.finish()
+                    while not self.conn.events.empty():
+                        await self.forward(await self.conn.recv())
+            usage = dict(
+                audio_duration_ms=max(0, round((end - self.started - self.video_elapsed) * 1000)),
+                video_duration_ms=round(self.video_elapsed * 1000),
+                web_search_count=0,
+            )
+            await self.emit("session.closed", session_id=self.history.id, usage=usage)
+        finally:
+            self.history.counter = self.conn.number
+            upload.cancel()
+            download.cancel()
+            await asyncio.gather(upload, download, return_exceptions=True)
+
+
+def _query(socket):
+    params = socket.query_params
+    check(params.get("model") == MODEL and len(params.get("user", "")) <= 256)
+    check(len(params) == len(params.multi_items()))
+    if socket.url.path.endswith("/interpret"):
+        check(set(params) <= {"model", "user", "source", "target", "bidirectional"})
+        source, target = params.get("source", "auto"), params.get("target")
+        direction = params.get("bidirectional", "0")
+        check(target in ("zh", "en") and source != target)
+        check(direction in ("0", "1") and (source in ("zh", "en") or source == "auto" and direction == "0"))
+        return source, target, direction == "1"
+    check(set(params) <= {"model", "user"})
+
+
+async def _expire(sessions):
+    while True:
+        await asyncio.sleep(60)
+        sessions.expire()
+
+
+def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None):
+    if not isinstance(token, str) or len(token) < 32 or not token.isascii():
+        raise ValueError("Invalid local access key")
+    if engine is None:
+        from .companion import open_live as engine
+    if voices is None:
+        from .companion import voices as inventory
+
+        voices = inventory()
+
+    access = Access(token, port, launcher, voices)
+    sessions = Sessions()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        job = asyncio.create_task(_expire(sessions))
+        try:
+            yield
+        finally:
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
+            sessions.records.clear()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.voice_ids = {v["id"] for v in access.voices}
+
+    @app.middleware("http")
+    async def private(request, call_next):
+        if not access.local(request):
+            return Response(status_code=403)
+        response = await call_next(request)
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Frame-Options": "DENY",
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "same-origin",
+            }
+        )
+        return response
+
+    app.add_api_route("/local/ticket", access.ticket, methods=["POST"])
+    app.add_api_route("/v1/audio/voices", access.catalog, methods=["GET"])
+    if launcher:
+
+        @app.get("/local/instance")
+        async def instance():
+            return Response(access.fingerprint)
+
+    @app.websocket("/v1/realtime")
+    @app.websocket("/v1/realtime/interpret")
+    async def socket(ws: WebSocket):
+        principal, protocol = access.authorize(ws)
+        if not principal:
+            await ws.close(code=1008)
+            return
+        await ws.accept(subprotocol=protocol)
+        history = None
+        relay = None
+        interpretation = None
+        try:
+            interpretation = _query(ws)
+            data = await asyncio.wait_for(ws.receive(), timeout=10)
+            frame = _text(data.get("text"))
+            check(frame["action"] == "attach_session")
+            history = sessions.attach(
+                ws.query_params.get("user", ""), {} if interpretation else frame, principal
+            )
+            async with engine(history.config.prompt()) as conn:
+                relay = Relay(ws, conn, history, sessions, interpretation)
+                await relay.serve()
+        except (WebSocketDisconnect, OSError):
+            return
+        except Exception as exc:
+            # Never expose the bearer, model internals, prompts or frames in logs/errors.
+            code = exc.code if isinstance(exc, Invalid) else "unavailable"
+            with suppress(OSError, RuntimeError, WebSocketDisconnect):
+                await ws.send_json(error(code))
+        finally:
+            if history:
+                sessions.release(history, forget=bool(interpretation or (relay and relay.forget)))
+            with suppress(OSError, RuntimeError, WebSocketDisconnect):
+                await ws.close()
+
+    if STATIC.is_dir():
+        app.mount("/", StaticFiles(directory=STATIC, html=True))
+    return app
+
+
+def _already_running(port, launcher):
+    """Verify the existing instance without handing credentials to an unknown listener."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/local/instance")
+        response = conn.getresponse()
+        return response.status == 200 and hmac.compare_digest(
+            response.read(65), hashlib.sha256(launcher.read_bytes()).hexdigest().encode()
+        )
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument(
+        "--open", action="store_true", help="Open the private browser launcher on this device"
+    )
+    options = parser.parse_args()
+    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    launcher = HOME / ("open.html" if options.port == PORT else f"open-{options.port}.html")
+    # Claim the port before rotating the login code. Repeated double clicks
+    # must never invalidate the gateway already in use.
+    with socket.socket() as listener:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            listener.bind(("127.0.0.1", options.port))
+        except OSError:
+            if not _already_running(options.port, launcher):
+                parser.error("The local port is unavailable")
+            if options.open:
+                webbrowser.open(launcher.as_uri())
+            print("Live gateway already running", launcher, flush=True)
+            return
+        _run(listener, launcher, options)
+
+
+def _run(listener, launcher, options):
+    key = HOME / "token.txt"
+    if not key.exists():
+        with key.open("x", encoding="ascii") as handle:
+            handle.write(secrets.token_urlsafe(48))
+    app = create_app(key.read_text(encoding="ascii").strip(), port=options.port, launcher=launcher)
+    if options.open:
+        import threading
+
+        threading.Timer(1, webbrowser.open, args=[launcher.as_uri()]).start()
+    print("Live gateway", f"http://127.0.0.1:{options.port}/", "launcher", launcher, flush=True)
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=options.port,
+        proxy_headers=False,
+        access_log=False,
+        ws_max_size=12 * 1024 * 1024,
+        ws_max_queue=8,
+        ws_per_message_deflate=False,
+        log_level="warning",
+    )
+    uvicorn.Server(config).run(sockets=[listener])
+
+
+if __name__ == "__main__":
+    main()

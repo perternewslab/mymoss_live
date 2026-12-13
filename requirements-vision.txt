@@ -1,0 +1,2 @@
+# Optional tagged VP8 decoder for the standalone WebSocket gateway.
+av==19.1.0
