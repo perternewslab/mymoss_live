@@ -1,0 +1,228 @@
+{
+ "xiaoya-live-2": {
+  "rtt_ms": 0.3,
+  "sessions": 105,
+  "failed_sessions": 0,
+  "handshake_retries": 0,
+  "turn_latency": {
+   "n": 30,
+   "answered": 30,
+   "p50": 854,
+   "p95": 1057,
+   "p50_minus_rtt": 854,
+   "p95_minus_rtt": 1057,
+   "false_starts": 3,
+   "false_start_audible_p50": 116,
+   "began_with_a_bridge": 0
+  },
+  "pause": {
+   "n": 18,
+   "took_over": 3,
+   "p50_after_end": 965,
+   "withdrawn": 3,
+   "withdrawn_audible_p50": 386
+  },
+  "backchannel": {
+   "n": 30,
+   "kept_talking": 30,
+   "stopped": 0,
+   "new_replies": 0
+  },
+  "sidetalk_during_reply": {
+   "n": 18,
+   "kept_talking": 16,
+   "stopped": 2,
+   "new_replies": 2
+  },
+  "interruption": {
+   "n": 18,
+   "stopped": 18,
+   "stop_p50": 430,
+   "stop_p95": 900,
+   "stop_p50_minus_rtt": 430,
+   "new_reply_p50": 901,
+   "requests": 15,
+   "replied": 15,
+   "addressed": 12,
+   "addressed_of": 12,
+   "bare_stops": 3,
+   "bare_stops_answered": 3
+  },
+  "sidetalk_idle": {
+   "n": 18,
+   "answered": 0
+  },
+  "recognition": {
+   "n": 24,
+   "char_errors": 0,
+   "chars": 600,
+   "cer": 0.0
+  },
+  "reasoning": {
+   "n": 24,
+   "correct": 24,
+   "p50": 906
+  },
+  "tools": {
+   "n": 3,
+   "sync_called": 3,
+   "sync_call_p50": 852,
+   "async_called": 3,
+   "async_ack_p50": 835,
+   "async_report_p50": 268
+  },
+  "announce": {
+   "n": 3,
+   "speech_p50": 102,
+   "verbatim": 3,
+   "instructed_p50": 764
+  },
+  "resume": {
+   "n": 3,
+   "replies": [
+    "好，接着说造纸术。东汉的蔡伦改进了造纸方法，用树皮、麻头、破布这些便宜材料做出好用的纸，纸从此变得便宜又普及。",
+    "好，接着说造纸术。蔡伦用树皮、麻头、破布这些便宜材料造纸，成本低、产量大，纸才真正普及开来，取代了笨重的竹简和昂贵的帛书",
+    "好，接着说造纸术。东汉蔡伦改进了造纸方法，用树皮、麻头、破布这些便宜材料做出又轻又便宜的纸，纸才真正普及开来。接下来是印"
+   ]
+  },
+  "interpretation": {
+   "n": 18,
+   "translated": 18,
+   "began_before_source_ended": 15,
+   "first_audio_after_start_p50": 4145,
+   "first_audio_after_start_p50_minus_rtt": 4145,
+   "finished_after_end_p50": 5402
+  },
+  "search": {
+   "sessions": 3,
+   "questions": 6,
+   "answered": 6,
+   "searches_counted": 7,
+   "first_audio_p50": 1150
+  },
+  "vision": {
+   "image_n": 3,
+   "image_correct": 3,
+   "image_first_audio_p50": 1045,
+   "video_n": 3,
+   "video_described": 3,
+   "video_spoke_up": 3,
+   "video_alert_correct": 3,
+   "video_alert_delay_p50": 2229,
+   "video_counted": 3
+  }
+ },
+ "moss-live-1.1": {
+  "rtt_ms": 655.7,
+  "sessions": 105,
+  "failed_sessions": 0,
+  "handshake_retries": 1,
+  "turn_latency": {
+   "n": 30,
+   "answered": 30,
+   "p50": 2203,
+   "p95": 3249,
+   "p50_minus_rtt": 1547,
+   "p95_minus_rtt": 2593,
+   "false_starts": 4,
+   "false_start_audible_p50": 1376,
+   "began_with_a_bridge": 0
+  },
+  "pause": {
+   "n": 18,
+   "took_over": 1,
+   "p50_after_end": 1942,
+   "withdrawn": 3,
+   "withdrawn_audible_p50": 2517
+  },
+  "backchannel": {
+   "n": 30,
+   "kept_talking": 30,
+   "stopped": 0,
+   "new_replies": 0
+  },
+  "sidetalk_during_reply": {
+   "n": 18,
+   "kept_talking": 15,
+   "stopped": 3,
+   "new_replies": 0
+  },
+  "interruption": {
+   "n": 18,
+   "stopped": 18,
+   "stop_p50": 1436,
+   "stop_p95": 2354,
+   "stop_p50_minus_rtt": 780,
+   "new_reply_p50": 2166,
+   "requests": 15,
+   "replied": 14,
+   "addressed": 11,
+   "addressed_of": 12,
+   "bare_stops": 3,
+   "bare_stops_answered": 1
+  },
+  "sidetalk_idle": {
+   "n": 18,
+   "answered": 0
+  },
+  "recognition": {
+   "n": 24,
+   "char_errors": 0,
+   "chars": 600,
+   "cer": 0.0
+  },
+  "reasoning": {
+   "n": 24,
+   "correct": 24,
+   "p50": 2164
+  },
+  "tools": {
+   "n": 3,
+   "sync_called": 3,
+   "sync_call_p50": 3000,
+   "async_called": 3,
+   "async_ack_p50": 2503,
+   "async_report_p50": 1570
+  },
+  "announce": {
+   "n": 3,
+   "speech_p50": 1041,
+   "verbatim": 3,
+   "instructed_p50": 1222
+  },
+  "resume": {
+   "n": 3,
+   "replies": [
+    "好，接着说。蔡伦改进了造纸术，用树皮、麻头这些便宜原料造出便宜的纸，知识传播就容易多了。下一个是印刷术，隋唐时有了雕版，",
+    "好，接着说。蔡伦改进了造纸工艺，用树皮、麻头、破布这些便宜原料造出好用的纸，让书写材料变得又轻又便宜。接下来是印刷术，唐",
+    "好，接着说。造纸术一般归功于东汉的蔡伦，他在公元105年左右改进了工艺，用树皮、麻头、破布这些便宜原料造出适合书写的纸，"
+   ]
+  },
+  "interpretation": {
+   "n": 18,
+   "translated": 18,
+   "began_before_source_ended": 9,
+   "first_audio_after_start_p50": 4488,
+   "first_audio_after_start_p50_minus_rtt": 3832,
+   "finished_after_end_p50": 6690
+  },
+  "search": {
+   "sessions": 3,
+   "questions": 6,
+   "answered": 6,
+   "searches_counted": 6,
+   "first_audio_p50": 2214
+  },
+  "vision": {
+   "image_n": 3,
+   "image_correct": 3,
+   "image_first_audio_p50": 2103,
+   "video_n": 3,
+   "video_described": 3,
+   "video_spoke_up": 3,
+   "video_alert_correct": 3,
+   "video_alert_delay_p50": 2390,
+   "video_counted": 3
+  }
+ }
+}

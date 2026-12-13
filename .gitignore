@@ -11,3 +11,8 @@ ai_keys/
 *.log
 data/
 archive/*.zip
+
+# Private credentials and per-machine deployment state
+security_info.md
+.env.local
+deploy/.state/

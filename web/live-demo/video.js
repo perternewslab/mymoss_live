@@ -26,7 +26,7 @@ export async function shareVideo(source, preview, connected, send, current, stop
     const [room,media] = await Promise.allSettled([connected,request])
     stream = media.value
     if (!stream || !current() || !room.value?.codec || room.value.codec.codec !== 'vp8') {
-      throw Error('画面未开启，请检查浏览器权限和本地视觉模型。')
+      throw Error('画面未开启，请检查浏览器权限。')
     }
     preview.srcObject = stream
     await preview.play()

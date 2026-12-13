@@ -1,8 +1,10 @@
 # 家庭实时语音对照测试
 
+> 历史记录：本文对应拆分前的 Windows 本机实现（现存于 [archive/legacy](../../archive/legacy)）。当前系统的成绩见[小芽 Live 2 对照实测](../duplex-results/README.md)。
+
 这是首轮探索记录。请优先查看[后续三轮对照、首次新题和修复后的重放](../live-retest/README.md)。首轮没有覆盖短附和与句中长停顿，不能用它判断全面可替代性。
 
-2026 年 12 月 13 日，在 Windows、i9-13900KF、RTX 5080 16 GB 上测试。基线为家庭系统已接入的 MOSS Live 1.1。候选为[本地服务](../../LOCAL_LIVE.md)，使用 Silero VAD、SenseVoice Small、Qwen3-4B-Instruct-2507 Q6_K 和 MeloTTS。
+2026 年 12 月 13 日，在 Windows、i9-13900KF、RTX 5080 16 GB 上测试。基线为家庭系统已接入的 MOSS Live 1.1。候选为[本地服务](../../archive/LOCAL_LIVE.md)，使用 Silero VAD、SenseVoice Small、Qwen3-4B-Instruct-2507 Q6_K 和 MeloTTS。
 
 **本地服务在两组样本的四项自动指标上持平或更好。** 单场测试只跑一次成功通话。结果说明这台电脑在本次网络环境下的表现。未做真人童声、音质盲测、多人交谈、不同噪声环境或长期教学效果的等效性检验。
 

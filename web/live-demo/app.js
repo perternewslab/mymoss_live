@@ -7,11 +7,20 @@ const show = (id, value) => { $(id).hidden = !value }
 const txt = (id, text) => { $(id).textContent = text }
 const notice = msg => { txt('notice', msg); show('notice', !!msg) }
 const micLabel = $('voice').querySelector('span')
-const permissionHint = '请通过家庭电脑上 data/live-gateway/open.html 重新打开小芽。'
+const permissionHint = '登录链接已失效。请在服务器上运行 deploy/gpu.sh open 获取新的链接。'
 let code = location.hash.slice(1)
 history.replaceState(null, '', location.pathname)
-let room, mic, video, inputImage, run, hearing, pending, translating = false
-const prefs = { role: $('role').value, pace: 'normal', language: 'auto', speed:'1', speaker:'local-melo' }
+let room, mic, video, inputImage, run, hearing, pending, translating = false, heardAt = 0, heardSilence = 0, defaultVoice = 'xiaoya'
+const prefs = { role: $('role').value, pace: 'normal', language: 'auto', speed:'1', speaker:'xiaoya' }
+const LANGS = {zh:'中文', en:'English', ja:'日本語', ko:'한국어', de:'Deutsch', fr:'Français', es:'Español', ru:'Русский',
+  it:'Italiano', pt:'Português', tr:'Türkçe', el:'Ελληνικά', id:'Bahasa Indonesia', ms:'Bahasa Melayu'}
+for (const [code, name] of Object.entries(LANGS)) {
+  $('language').add(new Option(name, code))
+  $('srcLang').add(new Option(name, code))
+  $('tgtLang').add(new Option(name, code))
+}
+$('srcLang').value = 'zh'
+$('tgtLang').value = 'en'
 const captions = new Map()
 const active = () => !!room?.ready
 const send = obj => {
@@ -21,17 +30,15 @@ const send = obj => {
   return true
 }
 function applyVoices(voices) {
-  const available = new Set(voices.map(v => v.id))
+  if (!voices.length) return
   const speaker = $('speaker')
-  for (const option of speaker.options) option.disabled = !available.has(option.value)
-  if (!available.has(prefs.speaker)) {
-    prefs.speaker = 'local-melo'
-    notice('所选声音在本机不可用，已切换为小芽。')
-  }
+  speaker.replaceChildren(...voices.map(v => new Option(v.description ? `${v.name} · ${v.description}` : v.name, v.id)))
+  defaultVoice = voices[0].id
+  if (!voices.some(v => v.id === prefs.speaker)) prefs.speaker = defaultVoice
   speaker.value = prefs.speaker
 }
 function configure() {
-  if (prefs.speaker !== (room.speaker || 'local-melo')) {
+  if (prefs.speaker !== (room.speaker || defaultVoice)) {
     send({action:'change_voice', voice_name:prefs.speaker})
   }
   send({action: 'session.update', session: {
@@ -43,12 +50,12 @@ function configure() {
 function render() {
   const ready = active(), connecting = room && !ready
   document.body.classList.toggle('online', ready)
-  txt('network', ready ? '本机已连接' : connecting ? '连接中' : '本机模式')
+  txt('network', ready ? '已连接' : connecting ? '连接中' : '未连接')
   txt('title', connecting ? '正在连接小芽…' : hearing ? '我在听…' : run ?
     (room?.player?.playing ? '小芽正在说话' : '正在思考…') :
-    mic ? '我在听，直接说吧' : translating ? '中英双向口译' : ready ? '随时可以继续' : '想聊点什么？')
-  txt('subtitle', connecting ? '首次连接需要加载本机模型。' :
-    translating ? '说完一句，稍等片刻听译文。' : mic ? '需要补充时，直接开口打断就好。' :
+    mic ? '我在听，直接说吧' : translating ? '双向实时口译' : ready ? '随时可以继续' : '想聊点什么？')
+  txt('subtitle', connecting ? '正在建立连接。' :
+    translating ? '直接说话，译文会边说边出。' : mic ? '需要补充时，直接开口打断就好。' :
     ready ? '麦克风已关闭，可以用文字交流。' : '开口聊天，或从一条文字开始。')
   micLabel.textContent = mic ? '关闭麦克风' : '开始语音'
   $('voice').setAttribute('aria-pressed', !!mic)
@@ -60,6 +67,7 @@ function render() {
   show('translateHint', translating)
   show('interrupt', !!run && !translating)
   show('retention', !run || translating)
+  if (!ready) show('latency', false)
   show('empty', !$('log').childElementCount)
   show('log', !!$('log').childElementCount)
   show('compose', !translating)
@@ -72,7 +80,7 @@ function render() {
     $(btn).setAttribute('aria-pressed', video?.source === source)
     const unsupported = ready && !room.codec
     $(btn).disabled = !!connecting || unsupported
-    $(btn).title = unsupported ? '本机不支持视频，可继续使用语音和图片。' : ''
+    $(btn).title = unsupported ? '服务未启用视频解码，可继续使用语音和图片。' : ''
   }
   $('send').disabled = !!(connecting || pending || run || hearing || !($('message').value.trim() || inputImage))
   $('message').readOnly = !!pending
@@ -111,7 +119,7 @@ function receive(s, data) {
       return
     }
     pending = null
-    const msg = d.error?.code === 'unavailable' ? '本机模型不可用，请检查服务和模型文件。' :
+    const msg = d.error?.code === 'unavailable' ? '语音或模型服务不可用，请检查服务状态。' :
       '请求未完成，请检查输入或重新连接。' + (d.error?.code || '')
     if (!s.ready && !['media.configured','session.updated'].includes(action)) return close(msg)
     if (action === 'media.configured') s.attached()
@@ -141,16 +149,28 @@ function receive(s, data) {
     $('message').style.height = ''
     clearImage()
   } else if (action === 'input.speech.started') hearing = true
-  else if (action === 'input.speech.stopped') hearing = false
+  else if (action === 'input.speech.stopped') { hearing = false; heardAt = performance.now(); heardSilence = 0 }
+  // The service confirms a turn only after some silence. That wait is part of what the user experiences.
+  else if (action === 'input.completed') heardSilence = d.decision?.silence_ms || 0
   else if (action.startsWith('input.transcript.')) line('i'+d.turn, true, d.text)
   else if (action === 'response.created' || action === 'response.audio.started') run = d.run_id
   else if (action.startsWith('output.transcript.')) line('o'+d.run_id, false, d.text)
-  else if (action === 'response.audio.context') return s.player.context(d)
+  else if (action === 'response.audio.context') {
+    if (heardAt && !translating) {
+      // From the end of the user's speech (as the service saw it) to the first audio arriving here.
+      txt('latency', `响应 ${Math.round(performance.now() - heardAt + heardSilence)} ms`)
+      show('latency', true)
+      heardAt = 0
+    }
+    return s.player.context(d)
+  }
   else if (action === 'response.audio.done') s.player.done(d)
   else if (action === 'response.audio.stop') s.player.stop(d)
   else if (action === 'response.ended' || action === 'response.interrupted') {
-    if (d.status === 'failed') notice('小芽暂时无法回复，请检查本机模型。')
-    if (action === 'response.interrupted') line('o'+d.run_id, false, d.text || '已停止', null, true)
+    if (d.status === 'failed') notice('小芽暂时无法回复，请检查模型服务。')
+    // A reply withdrawn because the user had not finished speaking leaves no trace in the captions.
+    if (action === 'response.interrupted' && d.reason === 'continued') line('o'+d.run_id, false, '')
+    else if (action === 'response.interrupted') line('o'+d.run_id, false, d.text || '已停止', null, true)
     if (run === d.run_id) run = null
   }
   render()
@@ -173,7 +193,7 @@ async function connect() {
       render()
     }
   })
-  s.timer = setTimeout(() => close('接通超时，请检查本机服务。'), 40000)
+  s.timer = setTimeout(() => close('接通超时，请检查服务状态。'), 40000)
   s.ctx.resume().then(async () => {
     const res = await fetch('/local/ticket', {
       method:'POST', headers:{'X-Local-Live':'1','Content-Type':'application/json'},
@@ -185,7 +205,7 @@ async function connect() {
     if (room !== s) return
     code = ''
     if (Array.isArray(voices)) applyVoices(voices)
-    const path = translating ? '/interpret?source=zh&target=en&bidirectional=1&' : '?'
+    const path = translating ? `/interpret?source=${$('srcLang').value}&target=${$('tgtLang').value}&bidirectional=1&` : '?'
     const ws = s.ws = new WebSocket('ws://'+location.host+'/v1/realtime'+path+'model=moss-live-1.1',
       ['live-v1','bearer.'+ticket])
     s.player = new LivePlayback(s.ctx, item => { if (room === s) send(item) })
@@ -196,9 +216,9 @@ async function connect() {
       try { receive(s, e.data) } catch { close('收到无效的媒体数据，已断开。') }
     }
     ws.onclose = ws.onerror = () => {
-      if (room === s) close('连接已断开，请检查本机服务。')
+      if (room === s) close('连接已断开，请检查服务状态。')
     }
-  }).catch(() => { if (s === room) close('无法连接本机服务，请重新打开。') })
+  }).catch(() => { if (s === room) close('无法连接服务，请重新打开。') })
   return s.promise
 }
 
@@ -233,7 +253,7 @@ async function startMic() {
     mic.tracks[0].onended = stopMic
     node.port.onmessage = e => {
       if (s !== room || mic?.node !== node) return
-      if (s.ws.bufferedAmount > 3e6) return close('本机处理过慢，已关闭音视频。')
+      if (s.ws.bufferedAmount > 3e6) return close('网络发送积压过多，已关闭音视频。')
       const frame = new Uint8Array(e.data.byteLength+1)
       frame.set(new Uint8Array(e.data), 1)
       send(frame)
@@ -292,6 +312,10 @@ $('interrupt').onclick = () => { if (run) send({action:'response.cancel', run_id
 $('reset').onclick = () => reset()
 $('talk').onclick = () => { if (translating) reset(false) }
 $('translate').onclick = () => { if (!translating) reset(true) }
+for (const id of ['srcLang', 'tgtLang']) $(id).onchange = () => {
+  if ($('srcLang').value === $('tgtLang').value) $(id === 'srcLang' ? 'tgtLang' : 'srcLang').value = $(id).value === 'zh' ? 'en' : 'zh'
+  if (translating && room) reset(true)
+}
 $('settings').onclick = () => {
   for (const k of Object.keys(prefs)) $(k).value = prefs[k]
   $('options').returnValue = 'cancel'

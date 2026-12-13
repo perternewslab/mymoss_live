@@ -1,5 +1,6 @@
 -c constraints.txt
 -r requirements.txt
-httpx2==2.18.1
-playwright==1.66.0
-ruff==0.17.7
+# Linting, the protocol tests and rendering the evaluation speech corpus.
+ruff>=0.17
+httpx2>=2.18
+edge-tts>=7

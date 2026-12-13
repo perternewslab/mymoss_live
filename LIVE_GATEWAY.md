@@ -1,126 +1,172 @@
-# 小芽 Live · 独立本机语音服务
+# 小芽 Live 2 · 使用与接口
 
-小芽可以直接和人对话，或者为现有程序提供实时 WebSocket 接口。[原家庭复习应用](LOCAL_LIVE.md)使用独立的部署和权限。小芽 Live 不读取家庭账号、学习记录或奖励。正常运行无需第三方 API 密钥。
-
-[逐题对比](docs/live-retest/index.html) · [实测与失败样本](docs/live-retest/README.md) · [MOSS Live 1.1 能力拆解](docs/moss-live-research.md) · [本机试听](data/live-bench/retest/listen/index.html)
+小芽可以直接和人对话，也可以为现有程序提供与 MOSS Live 1.1 兼容的实时 WebSocket 接口。设计与取舍见[架构说明](docs/architecture.md)，和 MOSS Live 的同题对照见[实测结果](docs/duplex-results/README.md)。
 
 ## 现在就用
 
-1. 在这台 Windows 电脑双击 [Start-Live.cmd](Start-Live.cmd)。已经启动时会打开现有实例。首次启动请保留控制台，关闭服务可在该窗口按 Ctrl+C。服务运行中也可以直接打开 [open.html](data/live-gateway/open.html)。
-2. 用 Edge 或 Chrome 选择「开始语音」并授权麦克风。可以先用文字试一句。页面打开时不采集声音或画面。请戴耳机以减少回声。
-3. 试讲时把设置里的「接话节奏」改成「多等一会儿」。试说“请你当我的同学，听我讲勾股定理，每次只问一个问题”。再故意把条件讲错，中途订正，看看它能否接住。独立页是通用陪练。保存学习记录、四项评价和家长复核请走原家庭端。
-4. 添加课本照片后问“左边这幅图说明了什么”。或开启摄像头、共享屏幕，在「画面提醒」中输入“桌上出现红色卡片”。它会在空闲时约每两秒检查新画面，符合时提醒一次。切到后台会关闭音视频采集。
-5. 「中英口译」在一句话结束后给出译文。说一段中文，再换成英文试试。切换模式会重新建连。
+服务跑在 GPU 主机上，只监听回环地址。在开发机上通过 SSH 隧道访问：
 
-浏览器入口文件含会轮换的一次性登录码，勿发给其他人。直接访问裸地址没有初始凭据。首次连接会加载模型，长时间闲置后再连也可能需要等待。没有 VP8 解码器时仍可发文字、语音和图片。视觉模型需另行安装才能看懂图片。系统音色按实际安装情况列出。
+```bash
+deploy/gpu.sh start          # 启动四个进程：llm、asr、tts、gateway（已启动的会跳过）
+deploy/gpu.sh tunnel         # 保持运行：把网关转发到本机 http://127.0.0.1:18770
+deploy/gpu.sh open           # 另开一个终端，打印一次性的浏览器登录链接
+```
+
+1. 用 Chrome 或 Edge 打开打印出的链接，选择「开始语音」并授权麦克风。请戴耳机，外放时回声会被识别成插话候选（多数会被过滤，但会影响体验）。
+2. 直接说话。助手说话时可以随时插话；只说“嗯”“对”不会打断它。页面右上角显示每一轮从你说完到服务器送出第一段声音的毫秒数，不含你到服务器的网络往返。
+3. 设置里可以换音色、语速、回复语言（14 种）和接话节奏。「快速接话」等待 0.26 秒静音就回答，「多等一会儿」适合讲题或思考较多的场合。
+4. 添加图片、开启摄像头或共享屏幕后可以直接问画面里的内容。在「画面提醒」里写一个条件，条件出现时它会主动提醒一次。
+5. 「实时口译」可选 14 种语言里的任意两种互译，边说边译。
+
+登录链接只能用一次，用后自动轮换；浏览器之后凭 HttpOnly Cookie 在 8 小时内换取每次连接的单次票据。不要把 18770 端口暴露到公网。
 
 ## 接入已有程序
 
-网关只监听 `127.0.0.1:18770`，本机对话和视觉推理进程分别使用回环端口 `18778` 和 `18779`，不要将此开发服务端口暴露给局域网或公网。家长和孩子手机继续用家庭服务原来的 HTTPS 地址与配对授权。普通家庭电脑模式在家庭进程内运行，独立网关不会替换已运行的旧进程，也不会更改家长的服务选择。
-
-| 项目 | 本机设置 |
+| 项目 | 设置 |
 | --- | --- |
-| 普通对话 | `ws://127.0.0.1:18770/v1/realtime?model=moss-live-1.1` |
-| 中英双向口译 | `ws://127.0.0.1:18770/v1/realtime/interpret?model=moss-live-1.1&source=zh&target=en&bidirectional=1` |
-| 本机音色目录 | `GET http://127.0.0.1:18770/v1/audio/voices` |
-| 服务端认证 | 用 `data/live-gateway/token.txt` 内容作请求头 `Authorization: Bearer …`。请勿复制到浏览器、URL 或日志。模型名用于兼容现有客户端，实际推理在本机完成。 |
-| 浏览器认证 | 启动文件交换有效期 8 小时的本机 HttpOnly Cookie。每次 WebSocket 使用独立的 30 秒单次票据。 |
-| 连接限制 | 每个进程至多 3 路同时会话，单次上限 1 小时。上限不能当成长时稳定性测试结果。 |
+| 对话 | `ws://127.0.0.1:18770/v1/realtime?model=moss-live-1.1` |
+| 同传 | `ws://127.0.0.1:18770/v1/realtime/interpret?model=moss-live-1.1&source=zh&target=en`，可加 `bidirectional=1`、`voice=<音色>` |
+| 音色目录 | `GET /v1/audio/voices`；`POST /v1/audio/voices` 注册新音色 |
+| 文件 | `POST /v1/files`（multipart，`purpose=user_data`）；`GET /v1/files/{id}/content` |
+| 健康检查 | `GET /v1/health` |
+| 服务端鉴权 | 请求头 `Authorization: Bearer <token>`，用 `deploy/gpu.sh token` 取得。不要放进浏览器、URL 或日志 |
+| 连接限制 | 同时 3 路会话，单次 60 分钟 |
 
-[实时语音测试程序](tools/retest_live.py)中的 `gateway` 演示了如何让原客户端连接本机服务，也可参照[双语和工具调用](tests/live_product_flow.py)及[视频分片](tests/live_vision_flow.py)直接接入。下列 Python 示例在[项目根目录](README.md)运行，读取本机服务密钥，发文字并真正收取合成语音，使用服务端播放时钟。不会把声音播到扬声器。
+下面的例子发一句文字、收取合成语音，由服务端代为确认播放（`playback=server`）：
 
 ```python
-import asyncio
-import json
-from pathlib import Path
+import asyncio, json
 from websockets.asyncio.client import connect
+
+TOKEN = "..."  # deploy/gpu.sh token
 
 async def main():
     url = "ws://127.0.0.1:18770/v1/realtime?model=moss-live-1.1"
-    key = Path("data/live-gateway/token.txt").read_text("ascii").strip()
-    async with asyncio.timeout(60), connect(
-        url, additional_headers={"Authorization": "Bearer " + key}, proxy=None, compression=None
-    ) as ws:
-        async def send(action, **kwargs):
-            await ws.send(json.dumps(dict(action=action, **kwargs), ensure_ascii=False))
-
-        await send("attach_session", memory_scope="session")
+    async with connect(url, additional_headers={"Authorization": "Bearer " + TOKEN}) as ws:
+        send = lambda action, **f: ws.send(json.dumps({"action": action, **f}, ensure_ascii=False))
+        await send("attach_session")
         size = 0
         async for packet in ws:
             if isinstance(packet, bytes):
-                size += len(packet)
+                size += len(packet)            # 48 kHz 单声道 PCM16
                 continue
             event = json.loads(packet)
             action, data = event["action"], event.get("data", {})
-            if action == "error" or data.get("error"):
-                raise RuntimeError(data.get("error"))
             if action == "session_attached":
                 await send("media.configure", playback="server")
             elif action == "media.configured":
-                await send("conversation.item.create", item={
-                    "type": "message", "role": "user", "content": "请用一句话介绍月亮。"
-                })
+                await send("conversation.item.create",
+                           item={"type": "message", "role": "user", "content": "请用一句话介绍月亮。"})
             elif action == "conversation.item.created":
-                await send("response.create", response={"instructions": "简短回答。"})
+                await send("response.create", response={"instructions": "回答用户刚才的话。"})
             elif action == "output.transcript.done":
                 print(data["text"])
             elif action == "response.ended":
-                assert data["status"] == "completed" and size > 0
                 print("收到音频字节", size)
-                await send("session.close", forget=True)
+                await send("session.close")
             elif action == "session.closed":
                 break
 
 asyncio.run(main())
 ```
 
-### 实时发送与接收
+实时语音的完整客户端（按 20 毫秒发麦克风帧、按播放进度回执、处理停止）可参照[测试客户端](tools/duplex/client.py)和[网页播放器](web/live-demo/playback.js)。
 
-- 握手后先发 `attach_session`，等待 `session_attached`。用 `session.update` 设置人设、指令、接话速度、待机、语言和工具。更新失败应检查返回的 `error`。发 `mic_state` 并置 `enabled=true` 后，按实时节奏发送 16 kHz、单声道、小端 PCM16。每 20 ms 一帧为 640 字节，停顿时持续发送静音。
-- 默认接收 48 kHz PCM16，也可协商 16 或 24 kHz。默认客户端播放时钟，`response.audio.context` 后紧跟对应的二进制块。实际播放后回送 `playback.chunk.completed`，全部播完后回送 `playback.completed`。收到 `response.audio.stop` 就清空这轮剩余声音，回送 `playback.stopped`。参考[网页播放器](web/live-demo/playback.js)。
-- 带视频时先发 `media.mode` 并设置 `binary_protocol=tagged-v1`，再协商 `media.configure`。麦克风为 `0x00`，摄像头和屏幕 VP8 为 `0x05`、`0x06`，屏幕 PCM16 为 `0x07`。视频时间戳按 16 kHz 样本计数。网页一次共享一路画面，默认不录制系统声音。接口单独传入的屏幕声音最多保留最近 6 秒作背景转写。
-- `conversation.item.create` 可写入文字或至多 4 张 JPEG、PNG、GIF 静态图片。写入后用 `response.create` 触发回答或朗读指定 `speech`。支持排队、取消、单条历史读取和删除。`change_voice` 使用目录里的 `voice_name`，之后的发言生效。`visual.watch` 是本地扩展，传入 `condition` 字符串，传空串清除。
-- 工具限 32 个函数，每个至多 16 个平面参数，可用字符串、整数、数字、布尔值和枚举。客户端收到 `response.function_call_arguments.done` 后负责权限判断、实际执行和幂等。用 `function_call_output` 回填，收到确认后以 `response.create` 的 `call_ids` 续答。若播放未结束，等待 `response.ended` 后重试。异步支持修订和取消，改参后旧结果作废。服务自身不执行外部操作。
-- 默认 `memory_scope=session`，断线可凭相同身份、`user`、`session_id` 和创建选项恢复。显式选择 `memory_scope=user` 时需独立、非空的 `user`，同一身份和用户只允许一个写入会话。此模式禁用图像和视频。`user` 只是受信调用方划分的命名空间，调用方负责验证实际用户身份。
-- 记忆只在进程内保存。最多 32 个会话、每个最多 64 条消息，断开 30 分钟过期，满载时可更早回收。普通对话模型只读取最近 6 轮，网页当轮最多 2,000 字，较长历史会截短。上传图片在当前连接中使用。清空用户记忆可在空闲时发送 `session.memory.clear`，或结束时 `session.close` 指定 `forget=true`。网页正常结束会请求遗忘。异常断开按过期规则处理。
+### 协议要点
 
-## 实际覆盖和差距
+事件名、字段和时序与 [MOSS Live 接口参考](https://platform.moss.cn/docs/reference/moss-live/)一致，现有 MOSS 客户端改地址和密钥即可连接。
 
-| 能力 | 已实现和验证 | 仍需补足 |
+- **建连**：首条消息 `attach_session`，可带 `session_id`（断线重连）、`memory_scope`（`session` 或 `user`）、`delegation`（`none`、`client`、`server`）。
+- **配置**：`session.update`（人设、指令、工具、场景、待机、回复语言，整批校验，任一字段不合法则全部不生效）、`change_voice`、`client_context.update`（时区和经纬度，未上报时按北京时间）、`media.output.configure`（音量、语速、下发提前量）。
+- **音频**：上行 16 kHz PCM16 或 Opus 包表，下行 PCM16（48、24、16 kHz）、Opus 或 MP3，由 `media.configure` 协商。麦克风开启后要按实时速度持续发送，静音也要发。
+- **话轮事件**：`input.speech.started/stopped`、`input.transcript.updated/done/revised`、`input.completed`（`outcome` 为 `response` 或 `no_response`）、`response.created`、`response.audio.started/context/done/stop`、`output.transcript.updated/done`、`response.ended`、`response.interrupted`。
+- **应用播报**：`response.create` 的 `speech`（原样朗读）、`instructions`（按指令组织回答）、`call_ids`（工具结果续答），最多排队 8 条，可用 `interrupt` 抢占、`response.cancel` 撤回。
+- **历史**：`conversation.item.create/retrieve/delete`，支持文本和最多 4 张图片。
+- **工具**：`session.update.tools` 注册，最多 128 个。同步工具在同一轮回复里等结果；`async_query`、`async_effect` 先口头确认、稍后单独播报结果，可用 `session.tool_task.revise/cancel` 改参或取消。服务自身不执行应用的工具。
+- **后台任务**：`delegation=server` 时可用 `session.files.attach`、`session.delegation.submit/list/cancel`，进度通过 `session.delegation.updated` 下发；用户也可以直接用语音交办。`delegation=client` 时服务下发 `session.delegation.created`，应用用 `session.thinking/commentary/instructions.append` 回传；其中 `purpose=reasoning` 的委派表示当前回答正在等结论（最多 `timeout_ms`），`purpose=task` 的结果则稍后单独播报。
+- **视频**：`media.mode` 启用 `tagged-v1` 后协商 VP9、VP8 或 H.264，摄像头 `0x05`、屏幕 `0x06`、屏幕声音 `0x07`。
+- **待机**：`idle_timeout_s` 与 `wake_policy`，状态变化通过 `session.paused/resumed` 通知。
+
+### 在 MOSS 协议之外增加的内容
+
+| 扩展 | 说明 |
+| --- | --- |
+| `input.completed.data.decision` | 这一轮为什么接话或不接话：判断类别、等待的静音、韵律判停概率 |
+| `session.closed.data.metrics` | 每次回复在服务器内部各阶段的耗时，便于排查延迟 |
+| `visual.watch` | 用一句话设置画面条件，出现时提醒一次；指令里写的画面规则也会自动生效 |
+| `POST /v1/audio/voices` | JSON `{id, name, language, sample_rate, audio}`（Base64 的单声道 PCM16，2 到 30 秒）注册克隆音色 |
+| 持久的用户记忆 | `memory_scope=user` 的对话记录写入磁盘，服务重启后仍在；`session.memory.clear` 立即清除 |
+| 长通话记忆 | 对话长到放不进模型上下文时，移出的部分会整理成一份长期记忆继续生效，并随用户记忆一起保存 |
+| 内置联网搜索 | 模型需要实时信息时自行搜索，次数计入 `usage.web_search_count` |
+| 离线模式 | `LIVE_FRONT=local` 时不调用任何云端接口，联网搜索默认关闭 |
+
+## 配置
+
+网关读取进程环境变量和项目根目录的 `.env.local`（不入库）：
+
+| 变量 | 默认 | 作用 |
 | --- | --- | --- |
-| 边听边说 | Silero、SenseVoice、Qwen3-4B、MeloTTS，流式字幕、插话、短附和过滤、停顿控制、可选 Windows 音色 | 主要靠语音活动和转写判断时机，不能可靠分辨旁人、自然附和和主讲人。未做多人和真机声学等效测试 |
-| 口译 | 中英各一次实际语音到语音，网页双向模式 | 按句翻译。未实现长句未结束先输出的流式同传和全部目标语言 |
-| 视觉 | 本地 Qwen3-VL-4B 读取图像和抽样帧。测过静图、蓝色不触发、红色视频分片触发一次 | 使用当前帧，连续动作、前后关系、复杂指代及 VP9/H.264 尚未覆盖 |
-| 历史与多路 | 实测三路独立文字提问、语音回复和追问。测试同用户接续、不同用户隔离与删除 | 未做一小时连续负载、断网恢复压力测试或跨机器持久记忆 |
-| 工具 | 实测图书库存请求、等待时响应心跳、客户端回传模拟库存 8 并实际播报。测试重复、修订、取消和迟到结果 | 未复现持续后台自主协作、完整委派、服务端文件沙箱、内置搜索 |
-| 应用兼容 | 原家庭客户端连接、实时语音、回执、打断。家庭流程另测过讲题、四项评价、家长复核 | 部分控制事件、二进制编解码和异常事件尚不等价，不能直接替换所有 MOSS 客户端 |
+| `DEEPSEEK_API_KEY` | 无 | 云端模型密钥。缺省时自动只用本地模型 |
+| `LIVE_FRONT` | `hybrid` | `hybrid` 快慢分工；`local` 全本地，不创建任何云端端点；`cloud` 回答全部交给云端模型 |
+| `LIVE_CLOUD_URL` / `LIVE_CLOUD_MODEL` / `LIVE_DEEP_MODEL` | DeepSeek、`deepseek-flash`、`deepseek-v4-pro` | 任何兼容 OpenAI 接口的服务都可以 |
+| `LIVE_LOCAL_URL` / `LIVE_LOCAL_MODEL` | `http://127.0.0.1:18778/v1`、`front` | 本地 llama.cpp |
+| `LIVE_SEARCH` | `1`（`LIVE_FRONT=local` 时为 `0`） | 内置联网搜索的开关 |
+| `LIVE_DELEGATION` | `1` | 设为 `0` 关闭服务端后台任务 |
+| `LIVE_HOSTS` | 无 | 额外允许的 `Host` 头（隧道使用其他本地端口时） |
 
-## 新电脑安装和本机验证
+## 数据去向
 
-已安装的电脑直接使用最上面的入口。新电脑需要 Windows x64、Python 3.12、兼容的 NVIDIA 显卡和驱动。请安装 uv，从项目根目录运行以下命令。安装会联网下载公开模型和运行时并校验文件，正常推理不联网。视觉部分可选，语音仍需安装对话模型。
+| 数据 | 默认（`LIVE_FRONT=hybrid`） | `LIVE_FRONT=local` |
+| --- | --- | --- |
+| 麦克风声音、合成出的声音 | 只在 GPU 主机上处理，不保存 | 同左 |
+| 对话文字、人设和指令 | 寒暄由本机模型回答；其余话轮连同最近的对话记录发给云端模型（默认 DeepSeek） | 不出主机 |
+| 摄像头和屏幕画面 | 提问时的最新画面随问题发给云端模型；按规则巡检的画面只在本机判断 | 不出主机 |
+| 联网搜索 | 搜索词发给搜索引擎 | 默认关闭 |
+| 对话记录与长期记忆 | 只在 `memory_scope=user` 时写入主机的 `data/live-gateway/memory.json`，`session.memory.clear` 立即删除 | 同左 |
 
-```powershell
-uv venv --python 3.12 .venv
-$py = ".\.venv\Scripts\python.exe"
-uv pip install --python $py -c constraints.txt -r requirements.txt -r requirements-audio.txt -r requirements-vision.txt
-& $py -m tools.setup_audio
-& $py -m tools.setup_brain install
-& $py -m tools.setup_vision install
-& $py -m server.live_gateway --open
+## 在新的 GPU 主机上安装
+
+需要 Linux、NVIDIA 显卡（驱动支持 CUDA 12.8 以上）、Python 3.12、uv、约 26 GB 磁盘。现在的配置在 32 GB 显存的 RTX 5090 上实测占用 24.7 GB，24 GB 的显卡放不下，需要先把本地模型换成更小的量化或减少 llama.cpp 的上下文和并发槽位（[启动参数](deploy/services.sh)），这种配置没有测过。在开发机上把 SSH 地址写进 `security_info.md` 或设置 `LIVE_GPU_HOST`、`LIVE_GPU_PORT`，然后：
+
+```bash
+deploy/gpu.sh sync       # 同步代码（不含数据和密钥）
+deploy/gpu.sh secrets    # 写入云端模型密钥
+deploy/gpu.sh setup      # 安装环境、编译 llama.cpp、下载模型（约 10 分钟）
+deploy/gpu.sh start
+deploy/gpu.sh status
 ```
 
-本机网关运行时可在另一窗口验证。浏览器测试使用 Playwright、Edge、临时网关和虚拟设备，视觉测试使用合成图片。这些测试都不需要 MOSS 账户。原家庭端的 `tests.local_flow` 联调脚本见[迁移归档](archive/README.md)。
+[安装脚本](deploy/setup_gpu.sh)可重复执行，已完成的步骤会跳过。
 
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-uv pip install --python $py -r requirements-dev.txt
-$env:BROWSER_CHANNEL = "msedge"
-& $py -m unittest discover
-& $py -m tests.gateway_browser
-& $py -m tests.gateway_browser --minimal
-& $py -m tests.live_product_flow
-& $py -m tests.live_parallel_flow
-& $py -m tests.live_vision_flow --gpu
+## 验证
+
+```bash
+# 开发机，不需要 GPU 和网络
+.venv/bin/ruff check server tools tests
+.venv/bin/python -m unittest discover -s tests
+
+# GPU 主机
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.speech_check"       # 识别与合成自检
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.reflex_eval"        # 话轮判断提示词评测
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.knowledge_eval"     # 两个模型答知识题各错多少
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.duplex.run local --out data/duplex/runs/check"
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.duplex.soak local --minutes 30"   # 一次长通话
+
+# 开发机，隧道开着时：用无头浏览器把网页走一遍（需另装 playwright）
+.venv/bin/python -m tools.browser_check "$(deploy/gpu.sh open | tail -1)"
 ```
 
-首次浏览器测试出现过一次已连接但无回复。随后的多次浏览器测试通过，未能稳定复现。遇到无法回答时请先检查本机模型进程与显存，再尝试新对话。不会自动改用云端。
+各项评测的做法、和 MOSS Live 的同题对照以及全部数字见[实测结果](docs/duplex-results/README.md)。
+
+## 覆盖范围与差距
+
+| 能力 | 已实现并实测 | 尚未做到 |
+| --- | --- | --- |
+| 全双工对话 | 语义判停、思考停顿等待、附和不打断、旁人说话不接话、回声过滤、抢话撤回、被误打断后续说 | 不区分声纹，多人轮流对助手说话时不知道谁是谁；前半句本身完整的话停顿 1 秒以上会被抢答，随后撤回 |
+| 语音 | 14 种语言识别与合成，8 个内置音色，克隆注册，精确变速 | 没有做真人盲听评分；非中英语言只做了可懂度检查 |
+| 同传 | 14 种语言任意互译，分句流式输出 | 分句之间的语气衔接偶有偏差；一条连接一位说话人 |
+| 视觉 | 图片、摄像头、屏幕（VP9、VP8、H.264）、画面规则主动提醒 | 按单帧理解，不理解连续动作 |
+| 工具与后台 | 同步、异步工具，改参与取消；服务端后台任务含搜索、抓取、Python、文件；客户端委派；难题先推理再回答 | Python 执行环境不是安全沙箱；没有内置的提醒和闹钟 |
+| 协议 | 上述事件全部实现，含等待结论的 `purpose=reasoning` 委派；Opus、MP3、多采样率 | 与 MOSS 的逐事件比对只覆盖评测脚本用到的事件，错误码文案未逐条核对 |
+| 运行 | 三路并发、断线重连、用户记忆持久化、30 分钟连续通话延迟和内存不漂移 | 更长的通话和更高的并发没有测 |
+| 回答 | 有内容的回答由云端模型生成，盲评与 MOSS 相当 | 云端模型偶尔说错细节；云端接口变慢时回答跟着变慢 |

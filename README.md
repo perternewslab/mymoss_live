@@ -1,41 +1,56 @@
-# 小芽 Live
+# 小芽 Live 2
 
-本机运行的实时语音和视觉对话服务，兼容 MOSS Live 1.1 的部分接口。2026 年 12 月 13 日从家庭复习应用拆分。今后的代码、模型、实验和文档均在本项目根目录维护。
+自托管的全双工语音与视觉对话服务，对外兼容 MOSS Live 1.1 的实时接口。语音识别、语音合成、话轮判断和寒暄应答跑在自己的一块 GPU 上，需要讲出内容、联网搜索或调用工具的回答由云端大模型生成；也可以完全离线运行。
 
-**[启动小芽](Start-Live.cmd)**　·　[运行中直接打开](data/live-gateway/open.html)　·　[使用与 API](LIVE_GATEWAY.md)　·　[逐题对比](docs/live-retest/index.html)　·　[八组盲听](data/live-bench/retest/listen/index.html)
+**[使用与接口](LIVE_GATEWAY.md)**　·　[架构与取舍](docs/architecture.md)　·　[与 MOSS Live 的对照实测](docs/duplex-results/README.md)　·　[MOSS Live 能力拆解](docs/moss-live-research.md)
 
-## 本机开发
+## 它能做什么
 
-当前电脑已在 `E:\AI\mymoss_live` 准备独立的 Python 3.12 虚拟环境、模型、推理程序和测试数据。在该目录打开 PowerShell，执行下列命令。已有服务时会复用当前入口。
+- **边听边说**：寒暄约半秒开口，要讲内容的回答约 0.8 到 1 秒；思考中的停顿会等；“嗯”“对”不会打断它；对旁人说的话、导航播报不接话；真正的插话约 0.4 秒内停下，并只把用户实际听到的部分记入历史。
+- **两个模型分工**：场面话由本地 9B 模型即时应答，凡是要讲出内容或办事的话轮都交给 DeepSeek。这样分是量出来的：本地模型答日常知识题约一成会说错，所以它不讲知识，也没有工具权限。云端卡住两秒以上时，助手先说一句“我想想啊”。
+- **14 种语言**的识别、回复与同声传译；8 个内置音色，可上传录音克隆；语速 0.5 到 1.5 倍。
+- **看得见**：图片、摄像头、共享屏幕；可以按指令里的画面规则主动提醒。
+- **能办事**：联网搜索、同步与异步工具、后台任务（调研、表格分析、生成文件）在对话继续的同时执行，完成后择机播报；难题可以先想几秒再答。
+- **记得住**：长通话里较早的内容会整理成长期记忆继续生效；`memory_scope=user` 时对话和记忆跨通话保留。
+- **可离线**：`LIVE_FRONT=local` 时不创建任何云端连接。
 
-```powershell
-Set-Location E:\AI\mymoss_live
-.\.venv\Scripts\python.exe -m server --open
+## 快速开始
+
+服务运行在 GPU 主机上（示例为一块 RTX 5090），开发机通过 SSH 隧道访问。主机地址和密钥写在不入库的 `security_info.md`。
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -c constraints.txt -r requirements.txt -r requirements-dev.txt
+
+deploy/gpu.sh sync && deploy/gpu.sh secrets && deploy/gpu.sh setup   # 首次：约 10 分钟
+deploy/gpu.sh start
+deploy/gpu.sh tunnel        # 保持运行
+deploy/gpu.sh open          # 打印一次性的浏览器登录链接
 ```
 
-端口仅绑定本机。网关使用 `18770`，对话推理使用 `18778`，视觉推理使用 `18779`。双击 [Start-Live.cmd](Start-Live.cmd) 也可以打开网页。此服务不读家庭数据库，不需要家庭服务启动。浏览器入口含一次性登录凭据，请勿分享。新电脑的准备步骤见[安装说明](LIVE_GATEWAY.md#新电脑安装和本机验证)。
+用 Chrome 或 Edge 打开链接即可对话。程序接入、配置项和协议说明见[使用与接口](LIVE_GATEWAY.md)。
+
+## 目录
 
 | 目录 | 用途 |
 | --- | --- |
-| [server](server) | WebSocket、语音与多模态推理、会话、工具、MOSS 对照客户端 |
-| [web/live-demo](web/live-demo) | 独立网页、音视频采集、播放回执和中英口译，无需 Node 构建 |
-| [tools](tools) | 模型安装、录音重放、评分、听感与交互报告导出 |
-| [tests](tests) | 单元测试、Edge 浏览器、真实本地模型联调 |
-| [docs](docs) | [MOSS 研究](docs/moss-live-research.md)、[初测](docs/live-results/README.md)、[复测](docs/live-retest/README.md)与原始证据 |
-| [archive](archive/README.md) | 拆分前的源代码和家庭集成测试归档、逐文件校验清单 |
-| `data` | 本机模型、运行状态和合成测试原始文件，单独备份 |
-| `ai_keys` | 可选的 MOSS 对照密钥，仅在主动进行在线测试时使用 |
+| [server](server) | 网关、会话与记忆、音频编解码、媒体、工具状态机、MOSS 对照客户端 |
+| [server/engine](server/engine) | 对话引擎：话轮判断、回复生成与播放、模型路由、同传、后台任务、提示词 |
+| [server/speech](server/speech) | GPU 上的识别进程与合成进程、VAD、变速、进程间客户端 |
+| [server/voices](server/voices) | 内置音色的参考录音与目录 |
+| [web/live-demo](web/live-demo) | 网页客户端：音视频采集、播放回执、同传，无需构建 |
+| [deploy](deploy) | GPU 主机的安装、启停、隧道脚本 |
+| [tools](tools) | [对照评测与长通话测试](tools/duplex)、[话轮判断评测](tools/reflex_eval.py)、[知识问答可靠性实验](tools/knowledge_eval.py)、[语音自检](tools/speech_check.py)、[声音质量测量](tools/voice_quality.py)、[网页检查](tools/browser_check.py)、[音色设计](tools/design_voices.py) |
+| [tests](tests) | 不需要 GPU 和网络的单元测试与协议测试 |
+| [docs](docs) | 架构、实测结果、MOSS 研究，以及拆分前的[首测](docs/live-results/README.md)和[复测](docs/live-retest/README.md)记录 |
+| [archive](archive/README.md) | 拆分前的 Windows 本机实现与原家庭应用说明 |
+| `data` | 运行状态、密钥、测试语音和评测原始记录，不入库 |
 
-## 本地检查
+## 检查
 
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-.\.venv\Scripts\ruff.exe check server tools tests
-& $py -m unittest discover
-& $py -m tools.export_retest --verify
-& $py -m tools.verify_assets
+```bash
+.venv/bin/ruff check server tools tests
+.venv/bin/python -m unittest discover -s tests
 ```
 
-最后两项核对这台电脑保留的历史材料。整套文件校验会读取约 8.71 GB。这些命令不会发起计费请求。对照测试只在显式使用 `--allow-cloud` 时联网，优先读 `MOSS_API_KEY`，也可用 `ai_keys/moss_api.txt`。
-
-更多联调步骤见[本机网关说明](LIVE_GATEWAY.md)。本地测评使用合成语音，仍有打断和停顿误判，不能据此宣称全面替代 MOSS。与原家庭系统的关系见[集成说明](LOCAL_LIVE.md)。
+这两项不需要 GPU，也不联网。需要 GPU 主机的自检和评测命令见[验证](LIVE_GATEWAY.md#验证)。对照评测只有显式加 `--allow-cloud` 时才会把固定的合成测试语音发给 MOSS。

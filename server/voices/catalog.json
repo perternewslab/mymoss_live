@@ -1,0 +1,66 @@
+[
+ {
+  "id": "xiaoya",
+  "name": "小芽",
+  "language": "zh",
+  "gender": "female",
+  "description": "年轻女声，温暖亲切，自然清晰",
+  "reference_text": "你好呀，我是小芽，很高兴认识你。今天想聊点什么呢？不管是学习上的问题，还是生活里的小事，我都愿意听你说。"
+ },
+ {
+  "id": "nuannuan",
+  "name": "暖暖",
+  "language": "zh",
+  "gender": "female",
+  "description": "温柔知性的成熟女声",
+  "reference_text": "晚上好，欢迎回来。忙了一整天，先坐下来歇一会儿吧。有什么想说的，慢慢讲，我一直都在这里陪着你。"
+ },
+ {
+  "id": "mumu",
+  "name": "沐沐",
+  "language": "zh",
+  "gender": "male",
+  "description": "阳光清爽的年轻男声",
+  "reference_text": "你好，很高兴能帮到你。有什么问题尽管问我，我们一步一步来，把事情弄明白就好，不用着急。"
+ },
+ {
+  "id": "laochen",
+  "name": "老陈",
+  "language": "zh",
+  "gender": "male",
+  "description": "低沉稳重的中年男声",
+  "reference_text": "你好，我是老陈。遇到事情不用着急，咱们先把来龙去脉理清楚，再想办法，总能找到合适的解决之道。"
+ },
+ {
+  "id": "tongtong",
+  "name": "童童",
+  "language": "zh",
+  "gender": "female",
+  "description": "活泼可爱的童声",
+  "reference_text": "你好，我是童童。我们一起来玩好不好？你可以给我讲故事，也可以问我问题，我知道很多有趣的事情。"
+ },
+ {
+  "id": "luna",
+  "name": "Luna",
+  "language": "en",
+  "gender": "female",
+  "description": "Warm, clear young American woman",
+  "reference_text": "Hi there, I'm Luna, and it's really nice to meet you. What would you like to talk about today? Whether it's a quick question or a long story, I'm happy to listen and help."
+ },
+ {
+  "id": "leo",
+  "name": "Leo",
+  "language": "en",
+  "gender": "male",
+  "description": "Calm, confident American man",
+  "reference_text": "Hello, I'm Leo. Thanks for calling. Tell me what's on your mind, and we'll work through it together, one step at a time, until everything makes sense."
+ },
+ {
+  "id": "sonia",
+  "name": "Sonia",
+  "language": "en",
+  "gender": "female",
+  "description": "Crisp, elegant British woman",
+  "reference_text": "Good afternoon, I'm Sonia. It's lovely to hear from you. Do take your time, and let me know how I can be of help with whatever you have in mind today."
+ }
+]

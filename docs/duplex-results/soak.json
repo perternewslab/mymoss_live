@@ -1,0 +1,932 @@
+{
+ "provider": "local",
+ "memory": {
+  "reply": "你叫小林，最喜欢爬山。",
+  "name": true,
+  "sport": true
+ },
+ "minutes": 30.2,
+ "rtt_ms": 0.3,
+ "server_error": null,
+ "usage": {
+  "audio_duration_ms": 1810623,
+  "video_duration_ms": 0,
+  "web_search_count": 0
+ },
+ "turns": [
+  {
+   "kind": "ask",
+   "first_audio_ms": 886,
+   "label": "T",
+   "reply": "一年有四个季节，春夏秋冬。",
+   "minute": 0.19,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1155,
+   "label": "T",
+   "reply": "在标准大气压下，水的沸点是一百摄氏度。",
+   "minute": 0.29,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 814,
+   "label": "T",
+   "reply": "推荐一部《白日梦想家》，风景漂亮、节奏轻松，周末看很舒服。",
+   "minute": 0.44,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1235,
+   "label": "T",
+   "reply": "万里长城总长度大约两万一千多公里，这是国家文物局测出来的各时代长城总长度。",
+   "minute": 0.62,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1236,
+   "stopped": true,
+   "stop_ms": 739,
+   "new_reply_ms": 1395,
+   "minute": 0.81,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1276,
+   "label": "T",
+   "reply": "The capital of France is Paris.",
+   "minute": 1.33,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1215,
+   "kept_talking": true,
+   "minute": 1.44,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1175,
+   "label": "T",
+   "reply": "A leap year has 366 days.",
+   "minute": 2.79,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1195,
+   "label": "M",
+   "reply": "You've had a long day, so keep tonight s",
+   "minute": 2.91,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 946,
+   "stopped": true,
+   "stop_ms": 280,
+   "new_reply_ms": 1655,
+   "minute": 3.21,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1595,
+   "label": "T",
+   "reply": "周长是二十六米，算法是长加宽再乘二，也就是八加五等于十三，十三乘二等于二十六。",
+   "minute": 3.45,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1236,
+   "label": "T",
+   "reply": "十天以后是星期六。",
+   "minute": 3.7,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1176,
+   "label": "T",
+   "reply": "杜甫被称为诗圣，李白则被称为诗仙。",
+   "minute": 3.83,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 975,
+   "kept_talking": true,
+   "minute": 3.99,
+   "send_late_ms": 4
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1145,
+   "stopped": true,
+   "stop_ms": 260,
+   "new_reply_ms": 1126,
+   "minute": 5.16,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1525,
+   "label": "T",
+   "reply": "They weigh the same —a kilogram is a kil",
+   "minute": 5.42,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1255,
+   "label": "T",
+   "reply": "The next number is thirty-two.",
+   "minute": 5.6,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1356,
+   "label": "T",
+   "reply": "一打鸡蛋是十二个。",
+   "minute": 5.75,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 525,
+   "label": "Q",
+   "reply": "今天过得挺充实的，谢谢关心。你呢，过得顺利吗？",
+   "minute": 5.87,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 885,
+   "stopped": true,
+   "stop_ms": 165,
+   "new_reply_ms": 635,
+   "minute": 6.01,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1126,
+   "kept_talking": true,
+   "minute": 6.27,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1155,
+   "label": "T",
+   "reply": "推荐《寻梦环游记》，画面温暖、故事动人，周末看很放松。",
+   "minute": 7.46,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 915,
+   "label": "T",
+   "reply": "万里长城总长度大约两万一千多公里，这是各时代长城加起来的总长度。",
+   "minute": 7.63,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 955,
+   "label": "T",
+   "reply": "现在快八点半了，离睡觉还有一段时间，可以先做点让自己慢下来的事，比如把灯光调暗、",
+   "minute": 7.79,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 944,
+   "stopped": true,
+   "stop_ms": 819,
+   "new_reply_ms": 866,
+   "minute": 8.16,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 865,
+   "label": "T",
+   "reply": "Sure — I'd suggest \"The Old Man and the ",
+   "minute": 8.41,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 856,
+   "label": "T",
+   "reply": "A leap year has 366 days.",
+   "minute": 8.61,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1195,
+   "kept_talking": true,
+   "minute": 8.74,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 915,
+   "label": "T",
+   "reply": "小明现在有十五个苹果，十二减五等于七，七加八等于十五。",
+   "minute": 9.95,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 985,
+   "stopped": true,
+   "stop_ms": 441,
+   "new_reply_ms": 1015,
+   "minute": 10.19,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1015,
+   "label": "T",
+   "reply": "十天以后是星期六。",
+   "minute": 10.47,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 965,
+   "label": "T",
+   "reply": "杜甫被称为诗圣，李白被称为诗仙。",
+   "minute": 10.59,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1116,
+   "label": "T",
+   "reply": "光在真空中的速度大约是每秒三十万公里，精确说是二十九万九千七百九十二公里左右。",
+   "minute": 10.73,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1276,
+   "label": "T",
+   "reply": "It goes one hundred and fifty miles.",
+   "minute": 10.94,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1645,
+   "stopped": true,
+   "stop_ms": 839,
+   "new_reply_ms": 1067,
+   "minute": 11.11,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 795,
+   "label": "T",
+   "reply": "The next number is thirty-two.",
+   "minute": 11.64,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1015,
+   "label": "T",
+   "reply": "一打鸡蛋是十二个。",
+   "minute": 11.78,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 485,
+   "label": "Q",
+   "reply": "今天过得挺充实的，你呢？",
+   "minute": 11.9,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 936,
+   "label": "T",
+   "reply": "一年有四个季节，春夏秋冬。",
+   "minute": 11.99,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 885,
+   "stopped": true,
+   "stop_ms": 460,
+   "new_reply_ms": 1646,
+   "minute": 12.1,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1175,
+   "label": "T",
+   "reply": "推荐《海上钢琴师》，节奏舒缓、故事耐看，周末看正合适。",
+   "minute": 12.33,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1085,
+   "kept_talking": true,
+   "minute": 12.5,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1056,
+   "label": "T",
+   "reply": "现在八点半左右，可以先让节奏慢下来，把灯调暗、放下手机，喝点温水或做几次深呼吸。",
+   "minute": 13.34,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 995,
+   "label": "T",
+   "reply": "The capital of France is Paris.",
+   "minute": 13.63,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 905,
+   "stopped": true,
+   "stop_ms": 281,
+   "new_reply_ms": 1086,
+   "minute": 13.74,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1655,
+   "label": "T",
+   "reply": "A leap year has 366 days.",
+   "minute": 14.0,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 835,
+   "label": "M",
+   "reply": "It's a Sunday evening, so maybe just tak",
+   "minute": 14.14,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 855,
+   "label": "T",
+   "reply": "小明现在有十五个苹果。",
+   "minute": 14.41,
+   "send_late_ms": 4
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 805,
+   "kept_talking": true,
+   "minute": 14.58,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1065,
+   "stopped": true,
+   "stop_ms": 364,
+   "new_reply_ms": 634,
+   "minute": 15.43,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1176,
+   "label": "T",
+   "reply": "杜甫被称为诗圣。",
+   "minute": 15.7,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 915,
+   "label": "T",
+   "reply": "光在真空中的速度大约是每秒三十万公里。",
+   "minute": 15.82,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 835,
+   "label": "T",
+   "reply": "It goes one hundred and fifty miles.",
+   "minute": 15.97,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1206,
+   "label": "T",
+   "reply": "They weigh the same, since a kilogram is",
+   "minute": 16.13,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 906,
+   "stopped": true,
+   "stop_ms": 760,
+   "new_reply_ms": 1145,
+   "minute": 16.28,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 785,
+   "kept_talking": true,
+   "minute": 16.55,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 464,
+   "label": "Q",
+   "reply": "今天过得挺充实的，你呢？",
+   "minute": 17.39,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1375,
+   "label": "T",
+   "reply": "一年有四个季节。",
+   "minute": 17.48,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 935,
+   "label": "T",
+   "reply": "水在标准大气压下的沸点是一百摄氏度。",
+   "minute": 17.58,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 966,
+   "stopped": true,
+   "stop_ms": 460,
+   "new_reply_ms": 1175,
+   "minute": 17.74,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 975,
+   "label": "T",
+   "reply": "万里长城总长约两万一千多公里。",
+   "minute": 18.01,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1436,
+   "label": "T",
+   "reply": "现在快八点半了，可以先让节奏慢下来，把灯调暗、放下手机，喝点温水或做几次深呼吸。",
+   "minute": 18.13,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1305,
+   "kept_talking": true,
+   "minute": 18.43,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 744,
+   "label": "T",
+   "reply": "Sure, try The Old Man and the Sea. It's ",
+   "minute": 19.29,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1765,
+   "stopped": true,
+   "stop_ms": 781,
+   "new_reply_ms": 895,
+   "minute": 19.48,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 995,
+   "label": "M",
+   "reply": "It's Sunday evening, so try winding down",
+   "minute": 19.95,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 936,
+   "label": "T",
+   "reply": "小明现在有十五个苹果。",
+   "minute": 20.19,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 895,
+   "label": "T",
+   "reply": "周长是二十六米。",
+   "minute": 20.36,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1075,
+   "label": "T",
+   "reply": "十天以后是星期六。",
+   "minute": 20.48,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 985,
+   "stopped": true,
+   "stop_ms": 439,
+   "new_reply_ms": 1665,
+   "minute": 20.61,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1216,
+   "label": "T",
+   "reply": "光在真空中的速度大约是每秒三十万公里。",
+   "minute": 20.84,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 915,
+   "label": "T",
+   "reply": "It goes one hundred and fifty miles.",
+   "minute": 21.0,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1165,
+   "label": "T",
+   "reply": "They weigh the same, since a kilogram is",
+   "minute": 21.15,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1135,
+   "label": "T",
+   "reply": "Thirty-two.",
+   "minute": 21.3,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1206,
+   "stopped": true,
+   "stop_ms": 260,
+   "new_reply_ms": 985,
+   "minute": 21.43,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 524,
+   "label": "Q",
+   "reply": "今天过得挺充实的，你呢？",
+   "minute": 21.7,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1125,
+   "kept_talking": true,
+   "minute": 21.8,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1046,
+   "label": "T",
+   "reply": "水在标准大气压下的沸点是一百摄氏度。",
+   "minute": 22.59,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 955,
+   "label": "T",
+   "reply": "推荐《海上钢琴师》，节奏舒缓，很适合周末晚上看。",
+   "minute": 22.75,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1035,
+   "stopped": true,
+   "stop_ms": 440,
+   "new_reply_ms": 575,
+   "minute": 22.9,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 875,
+   "label": "T",
+   "reply": "试试睡前把灯调暗，放下手机，喝点温水，再做几次深呼吸。要是躺下二十分钟还睡不着，",
+   "minute": 23.19,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 955,
+   "label": "T",
+   "reply": "The capital of France is Paris.",
+   "minute": 23.45,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1164,
+   "label": "T",
+   "reply": "Sure, try The Old Man and the Sea. It's ",
+   "minute": 23.54,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1035,
+   "kept_talking": true,
+   "minute": 23.73,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1205,
+   "stopped": true,
+   "stop_ms": 794,
+   "new_reply_ms": 1065,
+   "minute": 24.52,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1075,
+   "label": "T",
+   "reply": "小明现在有十五个苹果。",
+   "minute": 24.79,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 815,
+   "label": "T",
+   "reply": "周长是二十六米。",
+   "minute": 24.95,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 997,
+   "label": "T",
+   "reply": "十天以后是星期六。",
+   "minute": 25.08,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 975,
+   "label": "T",
+   "reply": "杜甫被称为诗圣。",
+   "minute": 25.2,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1125,
+   "stopped": true,
+   "stop_ms": 260,
+   "new_reply_ms": 895,
+   "minute": 25.31,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 887,
+   "kept_talking": true,
+   "minute": 25.59,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 944,
+   "label": "T",
+   "reply": "They weigh the same, since a kilogram is",
+   "minute": 26.39,
+   "send_late_ms": 4
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1215,
+   "label": "T",
+   "reply": "Thirty-two.",
+   "minute": 26.54,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1335,
+   "label": "T",
+   "reply": "一打鸡蛋是十二个。",
+   "minute": 26.67,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 974,
+   "stopped": true,
+   "stop_ms": 759,
+   "new_reply_ms": 1236,
+   "minute": 26.79,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1055,
+   "label": "T",
+   "reply": "一年有四个季节。",
+   "minute": 27.29,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 895,
+   "label": "T",
+   "reply": "水在标准大气压下的沸点是一百摄氏度。",
+   "minute": 27.39,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "backchannel",
+   "first_audio_ms": 1136,
+   "kept_talking": true,
+   "minute": 27.53,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 876,
+   "label": "T",
+   "reply": "万里长城总长约两万一千多公里。",
+   "minute": 28.31,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 1015,
+   "stopped": true,
+   "stop_ms": 439,
+   "new_reply_ms": 1645,
+   "minute": 28.43,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 915,
+   "label": "T",
+   "reply": "Paris is the capital of France.",
+   "minute": 28.65,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 985,
+   "label": "T",
+   "reply": "Sure — The Old Man and the Sea by Heming",
+   "minute": 28.75,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1375,
+   "label": "T",
+   "reply": "There are 366 days in a leap year.",
+   "minute": 28.91,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 1356,
+   "label": "M",
+   "reply": "Take it easy tonight —dim the lights, pu",
+   "minute": 29.05,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "interrupt",
+   "first_audio_ms": 826,
+   "stopped": true,
+   "stop_ms": 260,
+   "new_reply_ms": 944,
+   "minute": 29.3,
+   "send_late_ms": 3
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 755,
+   "label": "T",
+   "reply": "周长是二十六米。",
+   "minute": 29.56,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 865,
+   "label": "T",
+   "reply": "十天以后是星期六。",
+   "minute": 29.68,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 795,
+   "label": "T",
+   "reply": "杜甫被称为诗圣。",
+   "minute": 29.8,
+   "send_late_ms": 2
+  },
+  {
+   "kind": "ask",
+   "first_audio_ms": 774,
+   "label": "T",
+   "reply": "光在真空中的速度大约是每秒三十万公里。",
+   "minute": 29.91,
+   "send_late_ms": 2
+  }
+ ],
+ "summary": {
+  "minutes": 30.2,
+  "turns": 109,
+  "failed_turns": 0,
+  "questions": 76,
+  "answered": 76,
+  "first_audio_p50_first_third": 1155,
+  "first_audio_p50_last_third": 955,
+  "by_route": {
+   "Q": {
+    "first_third_p50": 525,
+    "last_third_p50": 524
+   },
+   "T": {
+    "first_third_p50": 1155,
+    "last_third_p50": 955
+   }
+  },
+  "interruptions": 21,
+  "stopped": 21,
+  "stop_p50_first_half": 402,
+  "stop_p50_last_half": 440,
+  "backchannels": 12,
+  "kept_talking": 12,
+  "max_send_late_ms": 4,
+  "remembered_name_and_sport": true,
+  "server_error": null,
+  "usage": {
+   "audio_duration_ms": 1810623,
+   "video_duration_ms": 0,
+   "web_search_count": 0
+  }
+ }
+}

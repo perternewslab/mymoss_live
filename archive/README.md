@@ -2,6 +2,19 @@
 
 本机于 2026 年 12 月 13 日从 `E:\AI\auto_poweroff` 中分离小芽 Live。当前开发入口在[上一级目录](../README.md)。旧项目中的家庭应用保留其本身需要的语音组件，今后两边可以独立升级。
 
+## 2026 年 12 月的重构
+
+小芽 Live 2 改为在 Linux GPU 主机上运行，语音识别、合成和对话引擎全部重写。原先只能在 Windows 上运行的实现保存在 [legacy](legacy) 目录，按原来的相对路径存放：
+
+| 目录 | 内容 |
+| --- | --- |
+| [legacy/server](legacy/server) | 原对话引擎、SenseVoice 与 MeloTTS 封装、本机 llama.cpp 与视觉进程管理、Windows 音色、讲题提示词 |
+| [legacy/tools](legacy/tools) | 原模型安装脚本、首测与复测的录制、评分和导出工具 |
+| [legacy/tests](legacy/tests) | 原单元测试和 Windows 联调脚本 |
+| [LOCAL_LIVE.md](LOCAL_LIVE.md) | 原家庭复习应用的使用流程与集成边界 |
+
+这些文件不再被当前代码引用，其中的相对导入需要放回原位置才能运行。[首测](../docs/live-results/README.md)和[复测](../docs/live-retest/README.md)记录的是旧实现的成绩，保持原样。
+
 ## 代码与资料
 
 [family-pilot.zip](family-pilot.zip) 是拆分前的源码快照，按原目录保留了 158 个文件。包括家庭端服务、Vue 客户端、对话协议实现、测试脚本、研究文档、原版报告、合成测试截图、依赖和启动脚本。需要追溯原来的 `tests.local_flow`、`tests.live_flow`、`tests.moss_flow`、`tests.test_live` 或 `LiveCall.vue` 时可以从中查阅。归档中的命令和端口对应历史部署，当前开发使用项目根目录。

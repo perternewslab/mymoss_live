@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>小芽 Live · 本机语音</title>
+  <title>小芽 Live · 实时语音与视觉</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -26,7 +26,7 @@
   <header>
     <div class="brand"><b><svg><use href="#sprout"/></svg></b>小芽 <em>Live</em></div>
     <div class="tabs" aria-label="交流模式" role="group">
-      <button id="talk" aria-pressed="true">自由对话</button><button id="translate" aria-pressed="false">中英口译</button>
+      <button id="talk" aria-pressed="true">自由对话</button><button id="translate" aria-pressed="false">实时口译</button>
     </div>
     <div class="actions">
       <button id="reset" aria-label="新对话"><svg><use href="#plus"/></svg><span>新对话</span></button>
@@ -35,7 +35,7 @@
   </header>
   <main>
     <section class="stage" aria-label="实时语音">
-      <div class="meter"><span id="network">本机模式</span><button id="watch" hidden>画面提醒</button><time id="time">00:00</time></div>
+      <div class="meter"><span id="network">未连接</span><span id="latency" hidden></span><button id="watch" hidden>画面提醒</button><time id="time">00:00</time></div>
       <div class="visual">
         <canvas id="wave" aria-hidden="true"></canvas>
         <video id="preview" autoplay playsinline muted hidden></video>
@@ -53,7 +53,10 @@
           <button id="webcam" aria-pressed="false"><svg><use href="#camera"/></svg>摄像头</button>
           <button id="share" aria-pressed="false"><svg><use href="#screen"/></svg>共享屏幕</button>
         </div>
-        <small id="translateHint" hidden>中文 ⇄ English · 每说完一句后翻译</small>
+        <div id="translateHint" class="row" hidden>
+          <select id="srcLang" aria-label="说话语言"></select><span aria-hidden="true">⇄</span><select id="tgtLang" aria-label="译文语言"></select>
+          <small>边说边译，双向自动识别</small>
+        </div>
       </div>
     </section>
     <section class="conversation" aria-label="对话内容">
@@ -68,6 +71,7 @@
         <div id="starters">
           <button>和我练一段英语对话</button>
           <button>听我讲一道数学题，再向我提问</button>
+          <button>帮我查一下今天有什么科技新闻</button>
         </div>
       </div>
       <div id="log" role="log" aria-label="对话字幕" hidden></div>
@@ -81,7 +85,7 @@
           <button type="submit" id="send" aria-label="发送" disabled><svg><use href="#arrow"/></svg></button>
         </div>
       </form>
-      <small id="privacy">声音和画面仅在这台电脑上处理</small>
+      <small id="privacy">声音的识别与合成在自有 GPU 上完成；除寒暄外，对话文字和提问时的画面会发给云端模型生成回答</small>
     </section>
   </main>
   <dialog id="options">
@@ -89,14 +93,8 @@
       <div class="bar"><h2>对话设置</h2><button aria-label="关闭" value="cancel"><svg><use href="#cross"/></svg></button></div>
       <label>小芽的角色<textarea id="role" maxlength="1000" rows="4">请用自然简洁的口语和我交流。一次只问一个问题，给我留出思考时间。</textarea></label>
       <label>接话节奏<select id="pace"><option value="normal">自然</option><option value="cautious">多等一会儿</option><option value="eager">快速接话</option></select></label>
-      <label>回复语言<select id="language"><option value="auto">跟随我的语言</option><option value="zh">普通话</option><option value="en">English</option></select></label>
-      <label>小芽的声音<select id="speaker">
-        <option value="local-melo">小芽 · 中英双语</option>
-        <option value="local-huihui">慧慧 · 普通话</option>
-        <option value="local-hanhan">涵涵 · 中文</option>
-        <option value="local-zira">Zira · 英语</option>
-        <option value="local-david">David · 英语</option>
-      </select></label>
+      <label>回复语言<select id="language"><option value="auto">跟随我的语言</option></select></label>
+      <label>小芽的声音<select id="speaker"><option value="xiaoya">小芽</option></select></label>
       <label>朗读速度<select id="speed"><option value="0.8">慢速 · 0.8 倍</option><option value="1" selected>正常 · 1 倍</option><option value="1.2">快速 · 1.2 倍</option></select></label>
       <button class="primary" value="save">应用设置</button>
     </form>

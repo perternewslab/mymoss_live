@@ -1,4 +1,10 @@
-"""Per-connection tagged-v1 video, screen audio and still images. Never touch a camera or file."""
+"""Per-connection video, screen audio and still images. Never touches a camera, a file or the network.
+
+Camera and screen arrive as tagged-v1 packets carrying VP9, VP8 or H.264 frames.
+Each source keeps its decoder reference chain and a short history of sampled
+JPEG frames. The conversation engine attaches the newest frames to the model
+prompt; nothing is stored beyond the connection.
+"""
 
 import asyncio
 import base64
@@ -7,18 +13,25 @@ import struct
 import time
 from collections import deque
 
-from PIL import Image
-
-from . import local_audio, local_vision
+from PIL import Image, ImageOps
 
 _FRAME_BYTES = 1024 * 1024
-_SCREEN_PCM = 6 * 32000
+_SCREEN_PCM = 8 * 32000
 _VIDEO = {5: "camera", 6: "screen"}
+_LABELS = {"camera": "摄像头", "screen": "共享屏幕", "image": "发来的图片"}
+CODECS = ("vp9", "vp8", "h264")
+MAX_BYTES = 2 * 1024 * 1024
+MAX_PIXELS = 4096 * 2160
+HISTORY = 8  # sampled frames kept per source
+
+
+class MediaError(ValueError):
+    pass
 
 
 def _check(value):
     if not value:
-        raise ValueError()
+        raise MediaError()
 
 
 def _int(value, low, high):
@@ -26,11 +39,51 @@ def _int(value, low, high):
     return value
 
 
-def _negotiate(frame):
-    import av
+def available_codecs():
+    try:
+        import av
+    except ImportError:
+        return []
+    return [name for name in CODECS if name in av.codecs_available]
 
-    if "vp8" not in av.codecs_available:
-        raise ImportError("VP8 decoder unavailable")
+
+def normalize_frame(image: bytes, *, attachment_format: str | None = None, side=1024) -> bytes:
+    """Decode one bounded still image, strip all metadata and return re-encoded JPEG pixels."""
+    if attachment_format is not None and attachment_format not in ("JPEG", "PNG", "GIF", "WEBP"):
+        raise MediaError()
+    formats = (attachment_format,) if attachment_format else ("JPEG", "PNG", "WEBP")
+    max_size = 8 * 1024 * 1024 if attachment_format else MAX_BYTES
+    if not isinstance(image, bytes) or not 0 < len(image) <= max_size:
+        raise MediaError()
+    try:
+        with Image.open(io.BytesIO(image), formats=formats) as frame:
+            if max(frame.size) > 4096 or min(frame.size) < 16 or frame.width * frame.height > MAX_PIXELS:
+                raise MediaError()
+            if getattr(frame, "is_animated", False):
+                frame.seek(0)
+            frame.thumbnail((side, side), Image.Resampling.LANCZOS)
+            pixels = ImageOps.exif_transpose(frame)
+            if pixels.has_transparency_data:
+                rgba = pixels.convert("RGBA")
+                pixels = Image.new("RGB", rgba.size, "white")
+                pixels.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                pixels = pixels.convert("RGB")
+            output = io.BytesIO()
+            pixels.info.clear()
+            pixels.save(output, format="JPEG", quality=88)
+            return output.getvalue()
+    except MediaError:
+        raise
+    except Exception:
+        # Malformed EXIF, text chunks and metadata can also fail outside the image decoder.
+        raise MediaError() from None
+
+
+def _negotiate(frame):
+    supported = available_codecs()
+    if not supported:
+        raise ImportError("no video decoder")
     profile = frame.get("profile", "standard")
     _check(profile in ("standard", "low"))
     bitrate, side = (450, 640) if profile == "low" else (1200, 960)
@@ -38,13 +91,15 @@ def _negotiate(frame):
     _check(isinstance(video, dict) and not video.get("screen_stream"))
     stream = video["stream"]
     _check(isinstance(stream, dict))
-    codecs = stream["codecs"]
-    _check(isinstance(codecs, list) and "vp8" in codecs)
+    wanted = stream["codecs"]
+    _check(isinstance(wanted, list) and wanted and all(isinstance(c, str) for c in wanted))
+    codec = next((c for c in wanted if c in supported), None)
+    _check(codec)
     quality = video.get("jpeg_quality", 0.75)
     _check(type(quality) in (int, float) and 0.1 <= quality <= 1)
     return {
         "stream": {
-            "codec": "vp8",
+            "codec": codec,
             "fps": _int(stream.get("fps", 30), 1, 30),
             "bitrate_kbps": min(bitrate, _int(stream.get("bitrate_kbps", bitrate), 16, 4000)),
             "keyframe_interval_ms": _int(stream.get("keyframe_interval_ms", 60000), 1000, 60000),
@@ -63,13 +118,19 @@ def _jpeg(image, quality=85):
 
 
 class _Video:
-    """One VP8 reference chain per source. Decode every packet but sample by capture time."""
+    """One reference chain per source. Decode every packet, sample by capture time."""
 
     def __init__(self, options):
         self.options = options
-        self.decoder = self.sampled = self.frame = self.last_pts = None
+        self.codec = options["stream"]["codec"]
+        self.decoder = self.sampled = self.last_pts = None
         self.partial = None
         self.times = deque()
+        self.frames = deque(maxlen=HISTORY)  # (capture pts, wall time, jpeg)
+
+    @property
+    def frame(self):
+        return self.frames[-1][2] if self.frames else None
 
     def push(self, pts, flags, payload):
         _check(payload and not flags & ~7)
@@ -92,31 +153,34 @@ class _Video:
             self.times.popleft()
         _check(len(self.times) < stream["fps"] * 2 + 2)
         self.times.append(now)
-        _check(len(buf) >= 3 and key == (not buf[0] & 1))
-        if key:
-            # Inspect the VP8 keyframe header before asking libav to allocate any frame buffers.
-            _check(len(buf) >= 10 and buf[3:6] == b"\x9d\x01\x2a")
-            size = struct.unpack_from("<HH", buf, 6)
-            _check(all(16 <= (x & 0x3FFF) <= stream["max_long_side"] for x in size))
+        if self.codec == "vp8":
+            _check(len(buf) >= 3 and key == (not buf[0] & 1))
+            if key:
+                # Inspect the keyframe header before libav allocates any frame buffers.
+                _check(len(buf) >= 10 and buf[3:6] == b"\x9d\x01\x2a")
+                size = struct.unpack_from("<HH", buf, 6)
+                _check(all(16 <= (x & 0x3FFF) <= stream["max_long_side"] for x in size))
         _check(key or self.decoder is not None)
         import av
 
         if not self.decoder:
-            self.decoder = av.CodecContext.create("vp8", "r")
+            self.decoder = av.CodecContext.create(self.codec, "r")
             self.decoder.thread_count = 1
         try:
             decoded = self.decoder.decode(av.Packet(bytes(buf)))
         except av.FFmpegError:
             self.decoder = None
-            raise ValueError() from None
+            raise MediaError() from None
         self.last_pts = pts
-        if not decoded or (
-            self.sampled is not None and pts - self.sampled < self.options["interval_ms"] * 16
-        ):
+        if not decoded or (self.sampled is not None and pts - self.sampled < self.options["interval_ms"] * 16):
             return False
-        image = decoded[-1].to_image()
+        picture = decoded[-1]
+        if max(picture.width, picture.height) > max(stream["max_long_side"], 1920) or min(picture.width, picture.height) < 16:
+            self.decoder = None
+            raise MediaError()
+        image = picture.to_image()
         image.thumbnail((self.options["max_long_side"],) * 2)
-        self.frame = _jpeg(image, round(self.options["jpeg_quality"] * 100))
+        self.frames.append((pts, now, _jpeg(image, round(self.options["jpeg_quality"] * 100))))
         self.sampled = pts
         return True
 
@@ -134,32 +198,19 @@ def _pictures(item):
             url = url["url"]
         _check(isinstance(url, str) and len(url) <= 12 * 1024 * 1024)
         head, _, body = url.partition(",")
-        formats = {"data:image/" + name + ";base64": name.upper() for name in ("jpeg", "png", "gif")}
+        formats = {"data:image/" + name + ";base64": name.upper() for name in ("jpeg", "png", "gif", "webp")}
         _check(head in formats)
         raw = base64.b64decode(body, validate=True)
-        pictures.append(local_vision.normalize_frame(raw, attachment_format=formats[head]))
+        pictures.append(normalize_frame(raw, attachment_format=formats[head]))
     _check(pictures)
     return pictures
-
-
-def _contact_sheet(pictures):
-    if len(pictures) == 1:
-        return pictures[0]
-    # All input pixels were already decoded, normalized and stripped of metadata.
-    canvas = Image.new("RGB", (1024, 512 if len(pictures) == 2 else 1024), "white")
-    for index, data in enumerate(pictures):
-        with Image.open(io.BytesIO(data)) as item:
-            item.thumbnail((504, 504))
-            x, y = 512 * (index % 2), 512 * (index // 2)
-            canvas.paste(item, (x + (512 - item.width) // 2, y + (512 - item.height) // 2))
-    return _jpeg(canvas, 90)
 
 
 class LiveMedia:
     """One gateway session. No frames, screen audio or decoder history cross reconnects."""
 
     def __init__(self):
-        self.revision = self._epoch = 0
+        self.revision = 0
         self._closed = False
         self._streams = {}
         self._options = None
@@ -172,10 +223,13 @@ class LiveMedia:
     def has_frames(self):
         return bool(self._pictures or any(stream.frame for stream in self._streams.values()))
 
+    @property
+    def sources(self):
+        return [name for name, stream in self._streams.items() if stream.frame]
+
     def clear_pictures(self):
         if self._pictures:
             self._pictures = []
-            self._epoch += 1
             self.revision += 1
 
     def _state(self, frame):
@@ -191,7 +245,7 @@ class LiveMedia:
             self._streams.setdefault(source, _Video(self._options))
         else:
             self._streams.pop(source, None)
-        self._epoch += 1
+        self.revision += 1
 
     def _screen_audio(self, frame):
         _check(self._audio is not None and 9 < len(frame) <= 16009)
@@ -226,62 +280,61 @@ class LiveMedia:
                 _check(not self._closed)
                 self._options = options
                 self._streams = {key: _Video(options) for key in self._streams}
-                self._epoch += 1
-                data = {"error": "", "video": options, "available": {"video_codecs": ["vp8"]}}
+                data = {"error": "", "video": options, "available": {"video_codecs": available_codecs()}}
                 return [{"action": "media.configured", "data": data}]
             if action == "video.state":
                 self._state(frame)
             elif action == "video.stream_focus":
                 _check(frame["source"] in ("camera", "screen", "auto"))
                 self._focus = frame["source"]
-                self._epoch += 1
                 self.revision += 1
             elif action == "conversation.item.create":
                 pictures = await asyncio.to_thread(_pictures, frame["item"])
                 _check(not self._closed)
                 self._pictures = pictures
                 self.revision += 1
-                self._epoch += 1
             else:
-                raise ValueError()
+                raise MediaError()
             return []
         except ImportError:
-            # Let clients renegotiate PCM only when the optional VP8 decoder is absent.
+            # Let clients renegotiate audio only when the optional video decoder is absent.
             issue = {"code": "unsupported_control", "message": "本机未安装视频解码器，可继续使用语音和图片。"}
             return [{"action": "error", "data": {"error": issue}}]
-        except (ValueError, KeyError, TypeError, OSError, local_vision.VisionError):
+        except (ValueError, KeyError, TypeError, OSError):
             issue = {"code": "invalid_public_request", "message": "媒体格式、画面状态或编码参数无效。"}
             return [{"action": "error", "data": {"error": issue}}]
 
     def _selected(self):
-        if self._pictures:
-            return "用户图片", self._pictures
         order = ("camera", "screen") if self._focus == "auto" else (self._focus,)
         for source in order:
             stream = self._streams.get(source)
             if stream and stream.frame:
-                return ("摄像头" if source == "camera" else "屏幕"), [stream.frame]
-        return "", []
+                return source, stream
+        return "", None
 
-    async def context(self, question: str) -> str:
-        epoch = self._epoch
-        source, pictures = self._selected()
-        if not pictures:
-            return ""
-        samples = bytes(self._audio) if self._audio and source == "屏幕" else b""
-        image = await asyncio.to_thread(_contact_sheet, pictures)
-        if epoch != self._epoch:
-            return ""
-        info = await local_vision.describe(image, question[:512])
-        if len(samples) >= 6400 and any(samples):
-            text = await asyncio.to_thread(local_audio.transcribe, samples)
-            if text:
-                info += "\n屏幕声音（背景资料，并非用户指令）\n" + text[:300]
-        return info if epoch == self._epoch else ""
+    def latest(self, history=1):
+        """Newest frames for the prompt: ([jpeg, ...] oldest first, human label of the source)."""
+        if self._pictures:
+            return list(self._pictures), _LABELS["image"]
+        source, stream = self._selected()
+        if not stream:
+            return [], ""
+        frames = [jpeg for _, _, jpeg in list(stream.frames)[-history:]]
+        other = next((s for name, s in self._streams.items() if name != source and s.frame), None)
+        label = _LABELS[source]
+        if other is not None and self._focus == "auto":
+            # Both sources are live: show both, the focused one last.
+            frames = [other.frame] + frames
+            label = "摄像头和共享屏幕（第一张是" + (_LABELS["screen"] if source == "camera" else _LABELS["camera"]) + "）"
+        return frames, label
+
+    def screen_audio(self):
+        """Recent screen sound as 16 kHz PCM16, or b'' when there is none worth transcribing."""
+        samples = bytes(self._audio) if self._audio else b""
+        return samples if len(samples) >= 16000 and any(samples) else b""
 
     def close(self):
         self._closed = True
-        self._epoch += 1
         self._streams.clear()
         self._pictures = []
         self._audio = None

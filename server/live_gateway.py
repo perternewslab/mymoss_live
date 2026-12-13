@@ -1,24 +1,22 @@
-"""Local-only Live WebSocket compatibility endpoint, independent of the household database.
+"""Live WebSocket gateway: MOSS Live 1.1 compatible wire protocol in front of the duplex engine.
 
-Run python -m server.live_gateway [--open]. The credential and browser launcher are
-generated under data/live-gateway, outside all HTTP document roots.
+Run ``python -m server [--open]``. The service credential and the browser
+launcher are generated under ``data/live-gateway``, outside every HTTP root.
 
-The bearer authorizes the local operator. The URL user is a trusted namespace
+The bearer authorizes the operator. The URL ``user`` is a namespace trusted
 under that credential, never an authentication mechanism. Each browser bootstrap
-gets a separate namespace. The default memory_scope=session isolates each chat.
-When explicitly attaching with memory_scope=user and a nonempty URL user, only
-the last 64 transcript entries are shared. No images, camera, screen or interpreter
-traffic can enter that scope. History is RAM-only and expires after 30 minutes
-detached, sooner at capacity (32 sessions) or on restart. To erase a user's shared
-history send session.memory.clear while idle or session.close with forget=true.
-Client function results may arrive during playback. When resuming via call_ids
-wait for the previous audio response to finish or handle response_busy.
-GET /v1/audio/voices lists the gateway's registered local voices. Send
-change_voice with one of their IDs; each change applies to subsequent turns.
+gets its own namespace. ``memory_scope=session`` (default) isolates each chat;
+``memory_scope=user`` shares the transcript of one user across sessions and
+survives restarts. ``session.memory.clear`` or ``session.close`` with
+``forget=true`` erases it.
+
+The gateway listens on loopback only. Reach it from another machine through an
+SSH tunnel (``deploy/gpu.sh tunnel``); do not expose the port.
 """
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import hmac
 import http.client
@@ -30,25 +28,26 @@ import time
 import webbrowser
 from collections import deque
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import live
-from .config import ROOT
-from .live_sessions import Invalid, Scenario, Sessions, Wake, check, error, event, message
+from . import codecs
+from .config import DATA, ROOT, env
+from .live_sessions import Invalid, Sessions, Wake, check, error, event, message
 
-HOME = ROOT / "data/live-gateway"
+HOME = DATA / "live-gateway"
 STATIC = ROOT / "web/live-demo"
 PORT = 18770
-MODEL = "moss-live-1.1"
+MODELS = ("moss-live-1.1", "moss-live-1.0", "xiaoya-live-2")
 MAX_SECONDS = 3600
 RECEIPTS = {"playback.completed", "playback.chunk.completed", "playback.stopped"}
 APPENDS = {"session.instructions.append", "session.thinking.append", "session.commentary.append"}
+LANGUAGES = ("zh", "en", "ja", "ko", "de", "fr", "es", "ru", "it", "pt", "tr", "el", "id", "ms")
 
 
 def _text(data):
@@ -72,6 +71,19 @@ def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high and math.isfinite(value)
 
 
+def _receipt(frame):
+    """Playback receipts carry only identifiers and a bounded progress value."""
+    action = frame["action"]
+    keys = {"turn_id", "run_id"} | ({"chunk_id"} if action == "playback.chunk.completed" else set())
+    check(all(isinstance(frame.get(k), str) and 1 <= len(frame[k]) <= 256 for k in keys))
+    receipt = {k: frame[k] for k in keys | {"action"}}
+    if action == "playback.stopped":
+        value = frame.get("played_audio_ms", 0)
+        check(type(value) in (int, float) and 0 <= value <= 60000 and math.isfinite(value))
+        receipt["played_audio_ms"] = value
+    return receipt
+
+
 def _validate_reply(frame):
     response = frame.get("response")
     code = "invalid_response_request"
@@ -85,15 +97,16 @@ def _validate_reply(frame):
 
 
 class Access:
-    """The CLI secret is never included in the browser. Each WS upgrade consumes a ticket."""
+    """The service secret never reaches the browser. Each WebSocket upgrade consumes a ticket."""
 
-    def __init__(self, token, port, launcher, voices):
+    def __init__(self, token, port, launcher):
         self.token = token
+        names = [h.strip() for h in env("LIVE_HOSTS", "").split(",") if h.strip()]
+        self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}", *names}
         self.host = f"127.0.0.1:{port}"
         self.origin = "http://" + self.host
+        self.origins = {"http://" + host for host in self.hosts}
         self.launcher = launcher
-        registered = int(time.time())
-        self.voices = [dict(v, object="audio.voice", created_at=registered) for v in voices]
         self.browsers = {}
         self.tickets = {}
         self.rotate()
@@ -104,49 +117,24 @@ class Access:
             link = f"{self.origin}/#{self.code}"
             page = (
                 f'<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
-                f'<meta http-equiv="refresh" content="0;url={link}"><a href="{link}">打开本机语音</a>'
+                f'<meta http-equiv="refresh" content="0;url={link}"><a href="{link}">打开小芽 Live</a>'
             ).encode()
             self.fingerprint = hashlib.sha256(page).hexdigest()
             self.launcher.write_bytes(page)
 
     def local(self, request):
+        origins = request.headers.getlist("origin")
         return (
             request.client
             and request.client.host == "127.0.0.1"
-            and request.headers.getlist("host") == [self.host]
-            and request.headers.getlist("origin") in ([], [self.origin])
+            and len(request.headers.getlist("host")) == 1
+            and request.headers["host"] in self.hosts
+            and (not origins or (len(origins) == 1 and origins[0] in self.origins))
         )
 
     def operator(self, request):
         auth = request.headers.getlist("authorization")
         return len(auth) == 1 and hmac.compare_digest(auth[0].encode(), b"Bearer " + self.token.encode())
-
-    async def catalog(self, request: Request):
-        if not self.operator(request):
-            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
-        params = request.query_params
-        try:
-            check(set(params) <= {"limit", "offset", "after", "status"})
-            check(len(params.multi_items()) == len(params))
-            check(params.get("status", "ready") == "ready")
-            limit = int(params.get("limit", "20"))
-            offset = int(params.get("offset", "0"))
-            check(1 <= limit <= 150 and offset >= 0)
-            if "after" in params:
-                check("offset" not in params)
-                offset = [row["id"] for row in self.voices].index(params["after"]) + 1
-        except ValueError:
-            return JSONResponse(error("invalid_public_request")["data"], status_code=400)
-        data = self.voices[offset : offset + limit]
-        more = offset + len(data) < len(self.voices)
-        return {
-            "object": "list",
-            "data": data,
-            "has_more": more,
-            "first_id": data[0]["id"] if data else None,
-            "last_id": data[-1]["id"] if data else None,
-            "next_cursor": data[-1]["id"] if more else None,
-        }
 
     def authorize(self, ws):
         if not self.local(ws):
@@ -155,7 +143,7 @@ class Access:
             return "operator", None
         protocols = ws.scope.get("subprotocols", [])
         if (
-            ws.headers.get("origin") == self.origin
+            ws.headers.get("origin") in self.origins
             and len(protocols) == 2
             and protocols[0] == "live-v1"
             and protocols[1].startswith("bearer.")
@@ -166,10 +154,10 @@ class Access:
                 return hashlib.sha256(browser.encode()).hexdigest(), "live-v1"
         return False, None
 
-    async def ticket(self, request: Request):
+    async def ticket(self, request: Request, voices):
         if (
             not self.local(request)
-            or request.headers.get("origin") != self.origin
+            or request.headers.get("origin") not in self.origins
             or (request.headers.get("x-local-live") != "1")
         ):
             return Response(status_code=403)
@@ -197,7 +185,7 @@ class Access:
         self.tickets[ticket] = (now + 30, browser)
         if len(self.tickets) > 64:
             self.tickets.pop(next(iter(self.tickets)))
-        response = JSONResponse({"ticket": ticket, "expires_in": 30, "voices": self.voices})
+        response = JSONResponse({"ticket": ticket, "expires_in": 30, "voices": voices})
         if valid_code:
             response.set_cookie(
                 "live_ui", browser, max_age=8 * 3600, httponly=True, samesite="strict", path="/local/ticket"
@@ -206,49 +194,39 @@ class Access:
 
 
 class Relay:
-    """One authoritative event loop per connection, with no audio sent to any upstream."""
+    """One authoritative event loop per connection between the socket and the engine."""
 
-    def __init__(self, socket, connection, history, sessions, interpretation=None):
+    def __init__(self, socket, connection, history, sessions, voices, interpretation=None):
         self.ws, self.conn, self.history = socket, connection, history
-        self.sessions = sessions
+        self.sessions, self.voices = sessions, voices
         self.interpretation = interpretation
         self.mic = self.tagged = False
         self.started = self.activity = time.monotonic()
         self.paused = None
         self.interacted = False
         self.queued = deque()
-        self.run = self.client_event = self.input_item = self.turn_id = None
+        self.runs = {}  # run_id -> client_event_id of replies that have not ended
+        self.turn_id = None
         self.forget = False
-        self.caption = ""
         self.receipts = deque()
         self.playback = "client"
         self.output = {"volume_db": 0, "speed": 1, "delivery_lead_ms": 0}
-        self.rate = 48000
+        self.audio_out = codecs.Output()
+        self.audio_in = codecs.Input()
         self.video = {}
         self.image_item = None
         self.video_codecs = []
         self.enabled = set()
         self.video_started = None
         self.video_elapsed = 0
-        self.zone = None
         self.clock_ms = self.start_ms = self.end_ms = self.pts_ms = 0
 
     @property
     def busy(self):
-        return self.run or self.conn.listening or self.conn.speaking
+        return bool(self.runs) or self.conn.listening or self.conn.speaking
 
     def configure(self):
-        prefs = self.history.config
-        prompt = prefs.prompt()
-        if self.history.facts:
-            prompt = "背景资料\n" + self.history.facts + "\n" + prompt
-        if self.zone:
-            prompt = "设备当地时间 " + datetime.now(self.zone).isoformat(timespec="minutes") + "\n" + prompt
-        self.conn.update_prompt(prompt)
-        self.conn.set_scenario(
-            preset=(prefs.scenario or Scenario()).preset,
-            vad_threshold=(prefs.wake_policy or Wake()).vad_threshold,
-        )
+        self.conn.configure()
 
     async def emit(self, action, **data):
         await self.ws.send_json(event(action, **data))
@@ -284,10 +262,10 @@ class Relay:
         changes = frame.get("session")
         try:
             prefs = self.history.config.updated(changes)
+            if "tools" in changes:
+                self.conn.toolset.register(prefs.tools)
         except Invalid as invalid:
             await self.emit("session.updated", error=invalid.code)
-            return
-        if "tools" in changes and not await self.send_events(await self.conn.tools(frame)):
             return
         self.history.config = prefs
         self.configure()
@@ -305,20 +283,15 @@ class Relay:
         error_message = ""
         try:
             check(set(settings) <= {"profile", "output_audio", "input_audio", "playback", "video"})
-            check(not self.busy and settings.get("profile", "standard") == "standard")
-            outgoing = settings.get("output_audio", {})
-            incoming = settings.get("input_audio", {})
-            for side in (incoming, outgoing):
-                check(isinstance(side, dict) and set(side) <= {"format", "sample_rate"})
-                check(side.get("format", "pcm16") == "pcm16")
-            check(incoming.get("sample_rate", 16000) == 16000)
-            rate = outgoing.get("sample_rate", self.rate)
-            check(type(rate) is int and rate in (16000, 24000, 48000))
+            check(not self.busy and settings.get("profile", "standard") in ("standard", "low"))
+            low = settings.get("profile") == "low"
+            outgoing = codecs.Output.parse(settings.get("output_audio", {"format": "opus"} if low else {}))
+            incoming = codecs.Input.parse(settings.get("input_audio", {}))
             playback = settings.get("playback", self.playback)
             check(playback in ("client", "server"))
             if "video" in settings:
                 check(not self.interpretation and self.tagged and self.history.memory_scope == "session")
-                result = await self.conn.media(frame)
+                result = await self.conn.media.handle(frame)
                 if result and result[0]["action"] == "error":
                     await self.send_events(result)
                     return
@@ -327,34 +300,42 @@ class Relay:
                 check(not data.get("error") and data.get("video"))
                 self.video = data["video"]
                 self.video_codecs = data.get("available", {}).get("video_codecs", [])
-            self.rate, self.playback = rate, playback
+            self.audio_out, self.audio_in, self.playback = outgoing, incoming, playback
+            self.conn.playback = playback
         except Invalid:
             error_message = "unsupported or invalid media configuration"
-        audio = {"format": "pcm16", "channels": 1, "framing": "s16le"}
+        standard = self.audio_out.standard and self.playback == "client" and self.audio_in.format == "pcm16"
         await self.emit(
             "media.configured",
             error=error_message,
-            profile="standard" if self.rate == 48000 and self.playback == "client" else "custom",
-            input_audio={**audio, "sample_rate": 16000},
-            output_audio={**audio, "sample_rate": self.rate},
+            profile="standard" if standard else "custom",
+            input_audio=self.audio_in.describe(),
+            output_audio=self.audio_out.describe(),
             playback=self.playback,
             available=dict(
-                output_audio=["pcm16"],
-                input_audio=["pcm16"],
-                profiles=["standard"],
-                video_codecs=self.video_codecs,
+                output_audio=codecs.Output.available(),
+                input_audio=codecs.Input.available(),
+                profiles=["low", "standard"],
+                video_codecs=self.video_codecs or codecs.video_codecs(),
             ),
             **({} if self.interpretation else {"video": self.video}),
         )
 
     async def media_state(self, frame):
-        if frame["action"] == "video.state":
+        action = frame["action"]
+        if action == "visual.watch":
+            rule = frame.get("condition")
+            check(isinstance(rule, str) and len(rule) <= 300)
+            self.conn.set_watch(rule.strip())
+            await self.emit("visual.watch.updated", enabled=bool(rule.strip()))
+            return
+        if action == "video.state":
             source = frame.get("source")
             check(source in ("camera", "screen") and type(frame.get("enabled")) is bool)
             check(not frame["enabled"] or self.video.get("stream", {}).get("codec"))
-        if not await self.send_events(await self.conn.media(frame)):
+        if not await self.send_events(await self.conn.media.handle(frame)):
             return
-        if frame["action"] == "video.state":
+        if action == "video.state":
             if frame["enabled"]:
                 if not self.enabled:
                     self.video_started = time.monotonic()
@@ -366,8 +347,8 @@ class Relay:
                     self.video_started = None
 
     def discard_pictures(self):
-        if self.image_item and self.conn.video:
-            self.conn.video.clear_pictures()
+        if self.image_item:
+            self.conn.media.clear_pictures()
         self.image_item = None
 
     async def item(self, frame):
@@ -375,12 +356,12 @@ class Relay:
         if action == "conversation.item.create":
             payload = frame.get("item")
             if isinstance(payload, dict) and payload.get("type") == "function_call_output":
-                await self.send_events(await self.conn.tools(frame))
+                await self.send_events(self.conn.toolset.receive(frame))
                 return
             key, role, text, images = message(payload)
             self.history.check_edit(key, role)
             check(not images or self.history.memory_scope == "session", "invalid_item")
-            if images and not await self.send_events(await self.conn.media(frame)):
+            if images and not await self.send_events(await self.conn.media.handle(frame)):
                 return
             replaced = key in self.history.items
             record = self.history.write(role, text, key=key)
@@ -404,20 +385,21 @@ class Relay:
             if self.image_item == key:
                 self.discard_pictures()
             await self.emit("conversation.item.deleted", item_id=key)
-        if not self.busy:
-            self.conn.turns[:] = self.history.turns()
+        self.history.touch()
         await self.resume("client")
 
     async def respond(self, frame):
         response = frame.get("response")
         if isinstance(response, dict) and "call_ids" in response:
-            await self.send_events(await self.conn.tools(frame))
+            check(set(response) == {"call_ids"}, "invalid_response_request")
+            await self.resume("client")
+            await self.conn.create_response(call_ids=response["call_ids"], event_id=frame.get("event_id"))
             return
         request = _validate_reply(frame)
         if self.busy:
             check(len(self.queued) < 8, "response_queue_full")
             if response.get("interrupt") and not self.conn.listening:
-                self.conn.interrupt()
+                self.conn.interrupt("application")
                 self.queued.appendleft(request)
             else:
                 self.queued.append(request)
@@ -435,10 +417,12 @@ class Relay:
                     await self.emit("response.cancelled", client_event_id=key)
                     return
         check(
-            self.run and (run is None or run == self.run) and (key is None or key == self.client_event),
+            self.runs
+            and (run is None or run in self.runs)
+            and (key is None or key in self.runs.values()),
             "unknown_response",
         )
-        self.conn.interrupt()
+        self.conn.interrupt("cancelled")
 
     async def control(self, frame):
         action = frame["action"]
@@ -459,31 +443,25 @@ class Relay:
             await self.update(frame)
         elif action == "change_voice":
             name = frame.get("voice_name")
-            check(isinstance(name, str) and name in self.ws.app.state.voice_ids, "unsupported_voice")
+            check(isinstance(name, str) and name in self.voices.ids(), "unsupported_voice")
             self.conn.set_voice(name)
             self.history.voice = name
             await self.emit("voice_changed", name=name)
         elif action == "session.memory.clear":
             check(self.history.memory_scope == "user", "invalid_memory_scope")
             check(not self.busy and not self.queued and self.conn.events.empty(), "response_busy")
-            if self.history.voice:
-                self.conn.set_voice("local-melo")
             self.sessions.clear(self.history)
-            self.conn.turns.clear()
-            self.zone = None
+            self.conn.set_voice(self.voices.default)
+            self.conn.zone, self.conn.location = None, ""
+            self.conn.toolset.register([])
             self.configure()
-            await self.conn.tools({"action": "session.update", "session": {"tools": []}})
             await self.resume("disabled")
             await self.emit("session.memory.cleared", memory_scope="user")
         elif action in RECEIPTS:
             if self.playback == "client":
                 if self.interpretation and "turn_id" not in frame:
                     frame["turn_id"] = self.turn_id
-                try:
-                    receipt = live._receipt(frame)
-                except HTTPException:
-                    raise Invalid() from None
-                await self.conn.send(receipt)
+                await self.conn.send(_receipt(frame))
         elif action == "media.mode":
             check(frame.get("binary_protocol") == "tagged-v1")
             self.tagged = True
@@ -508,32 +486,70 @@ class Relay:
         elif action in ("conversation.item.create", "conversation.item.delete", "conversation.item.retrieve"):
             await self.item(frame)
         elif action in APPENDS:
-            self.history.append(frame)
-            self.configure()
+            if self.history.append(frame):  # belongs to a task the application is running
+                code = self.conn.delegation_update(frame)
+                check(not code, code)
+            else:
+                self.configure()
             await self.emit(
                 action + "ed",
                 type=action + "ed",
                 client_event_id=frame.get("event_id", ""),
-                delegation_id=None,
+                delegation_id=frame.get("delegation_id"),
             )
+        elif action == "session.files.attach":
+            agent = self.conn.agent
+            check(agent is not None, "files_unavailable")
+            ids = frame.get("file_ids")
+            check(isinstance(ids, list) and 0 < len(ids) <= 8 and all(isinstance(i, str) for i in ids))
+            try:
+                files = agent.attach(ids)
+            except (ValueError, OSError):
+                raise Invalid("files_attach_failed") from None
+            await self.emit("session.files.attached", client_event_id=frame.get("event_id", ""), files=files)
+        elif action == "session.delegation.submit":
+            agent = self.conn.agent
+            check(agent is not None, "delegation_unavailable")
+            objective = frame.get("objective")
+            check(isinstance(objective, str) and objective.strip() and len(objective.encode()) <= 16000)
+            task = agent.submit(objective.strip())
+            await self.emit(
+                "session.delegation.submitted",
+                client_event_id=frame.get("event_id", ""),
+                delegation_id=task.id if task else None,
+                admission="ADMIT" if task else "REJECT",
+            )
+        elif action == "session.delegation.list":
+            check(self.conn.agent is not None, "delegation_unavailable")
+            await self.emit("session.delegation.listed", tasks=self.conn.agent.listing())
+        elif action == "session.delegation.cancel":
+            key = frame.get("delegation_id")
+            check(isinstance(key, str), "invalid_delegation_id")
+            done = self.conn.agent.cancel(key) if self.conn.agent is not None else self.conn.cancel_delegation(key)
+            check(done, "delegation_cancel_failed")
         elif action == "client_context.update":
             context = frame.get("context")
             try:
                 if context is None:
-                    self.zone = None
-                elif isinstance(context, dict) and set(context) == {"time_zone"}:
-                    self.zone = ZoneInfo(context["time_zone"])
+                    self.conn.zone, self.conn.location = None, ""
                 else:
-                    raise ValueError()
-            except (TypeError, ValueError, ZoneInfoNotFoundError):
+                    check(isinstance(context, dict) and set(context) <= {"time_zone", "location"})
+                    zone = ZoneInfo(context["time_zone"])
+                    place = context.get("location")
+                    where = ""
+                    if place is not None:
+                        check(isinstance(place, dict) and set(place) == {"latitude", "longitude"})
+                        check(_number(place["latitude"], -90, 90) and _number(place["longitude"], -180, 180))
+                        where = f"纬度 {place['latitude']:.4f}，经度 {place['longitude']:.4f}"
+                    self.conn.zone, self.conn.location = zone, where
+            except (Invalid, KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
                 await self.emit(
                     "client_context.updated", accepted=False, error="invalid or unsupported context"
                 )
                 return
-            self.configure()
             await self.emit("client_context.updated", accepted=True, error="")
         elif action.startswith("session.tool_task."):
-            await self.send_events(await self.conn.tools(frame))
+            await self.send_events(self.conn.toolset.receive(frame))
         else:
             raise Invalid("unsupported_control")
 
@@ -543,13 +559,17 @@ class Relay:
             check(not self.interpretation and frame[0] in (5, 6, 7))
             check(("camera" if frame[0] == 5 else "screen") in self.enabled)
             if self.paused is None or (self.history.config.wake_policy or Wake()).type == "speech_and_vision":
-                await self.send_events(await self.conn.media(frame))
+                await self.send_events(await self.conn.media.handle(frame))
             return
-        audio = frame[1:] if self.tagged else frame
-        check(0 < len(audio) <= 32000 and not len(audio) % 2)
+        payload = frame[1:] if self.tagged else frame
+        try:
+            audio = self.audio_in.decode(payload)
+        except ValueError:
+            raise Invalid() from None
+        check(0 < len(audio) <= 64000 and not len(audio) % 2)
         if self.mic:
             self.clock_ms += len(audio) / 32
-            check(self.clock_ms <= (time.monotonic() - self.started + 2) * 1000)
+            check(self.clock_ms <= (time.monotonic() - self.started + 3) * 1000)
             await self.conn.send(audio)
 
     def schedule_receipt(self, data, duration_ms):
@@ -568,75 +588,52 @@ class Relay:
         action, data = frame["action"], dict(frame.get("data", {}))
         if action == "input.speech.started":
             await self.resume("speech")
-            self.start_ms = max(0, round(self.clock_ms) - 64)
+            self.start_ms = max(0, round(self.clock_ms) - 400)
+            data = {} if not self.interpretation else data
         elif action == "input.speech.stopped":
             self.end_ms = round(self.clock_ms)
+            data = {} if not self.interpretation else data
         elif action in ("input.transcript.updated", "input.transcript.done"):
-            if action.endswith(".done") and data.get("text"):
-                self.input_item = self.history.write("user", data["text"])["id"]
             if self.interpretation:
                 data.setdefault("audio_start_ms", self.start_ms)
                 if action.endswith(".done"):
                     data.setdefault("audio_end_ms", self.end_ms)
                 else:
                     data.setdefault("stable_text", "")
-        elif action == "input.completed":
-            data.setdefault("outcome", "response" if data.get("run_id") else "no_response")
-            if self.input_item:
-                data["item_id"], self.input_item = self.input_item, None
         elif action == "response.created":
             await self.resume("reply")
-            self.run, self.turn_id = data["run_id"], data["turn_id"]
-            self.client_event = data.get("client_event_id")
-            self.caption = ""
+            self.runs[data["run_id"]] = data.get("client_event_id")
+            self.turn_id = data["turn_id"]
             self.pts_ms = self.start_ms
-        elif action.startswith("output.transcript."):
-            self.caption = data.get("text", "")
+            self.audio_out.begin(data["run_id"])
         elif action == "response.audio.context":
-            # The model emits context and PCM in pairs. Nothing else can interleave.
+            # The engine queues context and PCM back to back. Nothing else can interleave.
             pcm = await asyncio.wait_for(self.conn.recv(), timeout=3)
             check(isinstance(pcm, bytes) and len(pcm) % 2 == 0)
-            if self.rate != 48000:
-                import numpy as np
-
-                factor = 48000 // self.rate
-                samples = np.frombuffer(pcm, "<i2")
-                playable = samples[: len(samples) // factor * factor]
-                pcm = playable.reshape(-1, factor).mean(axis=1).astype("<i2").tobytes()
-            duration = len(pcm) * 500 / self.rate
+            duration = len(pcm) / 96
+            payload = self.audio_out.encode(data["run_id"], pcm)
             data["duration_ms"] = duration
             if self.interpretation:
                 data.setdefault("pts_ms", round(self.pts_ms))
                 self.pts_ms += duration
             await self.emit(action, **data)
-            await self.ws.send_bytes(pcm)
+            await self.ws.send_bytes(payload)
             self.schedule_receipt(data, duration)
             return
         elif action == "response.audio.done":
+            tail = self.audio_out.finish(data["run_id"])
+            if tail:
+                await self.ws.send_bytes(tail)  # trailing MP3 frames carry no context event
             self.schedule_receipt(data, 0)
         elif action == "response.audio.stop":
             self.receipts = deque(r for r in self.receipts if r[1]["run_id"] != data["run_id"])
+            self.audio_out.finish(data["run_id"])
         elif action in ("response.interrupted", "response.ended"):
-            # The internal engine emits an additional interrupted marker; public protocol has one terminal.
-            if action == "response.ended" and data.get("status") == "interrupted":
-                return
-            interrupted = action == "response.interrupted"
-            text = (
-                data.get("text", "")
-                if interrupted
-                else self.caption
-                if data.get("status") == "completed"
-                else ""
-            )
-            if text:
-                entry = self.history.write(
-                    "assistant", text, status="incomplete" if interrupted else "completed"
-                )
-                data["item_id"] = entry["id"]
-            self.run = self.client_event = None
+            self.runs.pop(data.get("run_id"), None)
             self.activity = time.monotonic()
-            if not self.busy:
-                self.conn.turns[:] = self.history.turns()
+        elif action == "media.output.configured":
+            self.output.update({k: data[k] for k in self.output if k in data})
+            data = dict(self.output)
         if self.interpretation:
             if action in ("input.completed", "response.created"):
                 return
@@ -661,26 +658,19 @@ class Relay:
             await self.pause("idle_timeout")
 
     async def serve(self):
-        self.conn.number = self.history.counter
-        self.conn.turns[:] = self.history.turns()
-        if self.interpretation:
-            self.conn.set_interpretation(*self.interpretation)
-        else:
-            self.configure()
-            if self.history.voice:
-                self.conn.set_voice(self.history.voice)
-            if self.history.config.tools:
-                await self.send_events(
-                    await self.conn.tools(
-                        {"action": "session.update", "session": {"tools": self.history.config.tools}}
-                    )
-                )
+        self.conn.playback = self.playback
+        self.configure()
+        if self.history.voice and self.history.voice in self.voices.ids():
+            self.conn.set_voice(self.history.voice)
+        if self.history.config.tools and not self.interpretation:
+            self.conn.toolset.register(self.history.config.tools)
         self.started = self.activity = time.monotonic()
         await self.emit(
             "session_attached",
             session_id=self.history.id,
             memory_scope=self.history.memory_scope,
-            delegation="none",
+            delegation=self.history.delegation,
+            actual_model_id="xiaoya-live-2",
         )
         upload = asyncio.create_task(self.ws.receive())
         download = asyncio.create_task(self.conn.recv())
@@ -691,6 +681,8 @@ class Relay:
                 )
                 if download in done:
                     await self.forward(download.result())
+                    while not self.conn.events.empty():  # drain bursts without waiting for the socket
+                        await self.forward(self.conn.events.get_nowait())
                     download = asyncio.create_task(self.conn.recv())
                 if time.monotonic() - self.started >= MAX_SECONDS:
                     await self.emit("session.closing", code="time_limit", reason="time_limit", reconnect=True)
@@ -699,17 +691,18 @@ class Relay:
                     packet = upload.result()
                     if packet["type"] == "websocket.disconnect":
                         return
+                    request = None
                     try:
                         if packet.get("bytes") is not None:
                             await self.binary(packet["bytes"])
                         else:
-                            frame = _text(packet.get("text"))
-                            if frame["action"] == "session.close":
-                                self.forget = frame.get("forget") is True
+                            request = _text(packet.get("text"))
+                            if request["action"] == "session.close":
+                                self.forget = request.get("forget") is True
                                 break
-                            await self.control(frame)
+                            await self.control(request)
                     except Invalid as exc:
-                        await self.ws.send_json(error(exc.code))
+                        await self.ws.send_json(error(exc.code, request.get("event_id") if request else None))
                     upload = asyncio.create_task(self.ws.receive())
                 await self.tick()
             end = time.monotonic()
@@ -728,11 +721,12 @@ class Relay:
             usage = dict(
                 audio_duration_ms=max(0, round((end - self.started - self.video_elapsed) * 1000)),
                 video_duration_ms=round(self.video_elapsed * 1000),
-                web_search_count=0,
+                web_search_count=self.conn.usage.get("web_search_count", 0),
             )
-            await self.emit("session.closed", session_id=self.history.id, usage=usage)
+            await self.emit(
+                "session.closed", session_id=self.history.id, usage=usage, metrics=list(self.conn.metrics)
+            )
         finally:
-            self.history.counter = self.conn.number
             upload.cancel()
             download.cancel()
             await asyncio.gather(upload, download, return_exceptions=True)
@@ -740,15 +734,15 @@ class Relay:
 
 def _query(socket):
     params = socket.query_params
-    check(params.get("model") == MODEL and len(params.get("user", "")) <= 256)
+    check(params.get("model") in MODELS and len(params.get("user", "")) <= 256)
     check(len(params) == len(params.multi_items()))
     if socket.url.path.endswith("/interpret"):
-        check(set(params) <= {"model", "user", "source", "target", "bidirectional"})
+        check(set(params) <= {"model", "user", "source", "target", "bidirectional", "voice"})
         source, target = params.get("source", "auto"), params.get("target")
         direction = params.get("bidirectional", "0")
-        check(target in ("zh", "en") and source != target)
-        check(direction in ("0", "1") and (source in ("zh", "en") or source == "auto" and direction == "0"))
-        return source, target, direction == "1"
+        check(target in LANGUAGES and source != target and (source == "auto" or source in LANGUAGES))
+        check(direction in ("0", "1") and (source != "auto" or direction == "0"))
+        return source, target, direction == "1", params.get("voice", "")
     check(set(params) <= {"model", "user"})
 
 
@@ -756,33 +750,61 @@ async def _expire(sessions):
     while True:
         await asyncio.sleep(60)
         sessions.expire()
+        sessions.save()
 
 
-def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None):
+class Voices:
+    """Voice catalogue shown to clients. Refreshed from the synthesis worker."""
+
+    def __init__(self, rows, default=None):
+        self.registered = int(time.time())
+        self.set(rows)
+        self.default = default or (self.rows[0]["id"] if self.rows else "")
+
+    def set(self, rows):
+        self.rows = [
+            {"object": "audio.voice", "created_at": row.get("created_at", self.registered), **row} for row in rows
+        ]
+
+    def ids(self):
+        return {row["id"] for row in self.rows}
+
+
+def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, runtime=None, store=None, delegations=None):
+    """`engine(history, interpretation)` is an async context manager yielding the conversation object."""
     if not isinstance(token, str) or len(token) < 32 or not token.isascii():
         raise ValueError("Invalid local access key")
     if engine is None:
-        from .companion import open_live as engine
-    if voices is None:
-        from .companion import voices as inventory
+        from .engine.runtime import Runtime
 
-        voices = inventory()
-
-    access = Access(token, port, launcher, voices)
-    sessions = Sessions()
+        runtime = runtime or Runtime()
+        engine = runtime.open
+    catalog = Voices(voices or [])
+    access = Access(token, port, launcher)
+    if delegations is None:
+        delegations = runtime.delegations() if runtime is not None else {"none"}
+    sessions = Sessions(store, delegations)
 
     @asynccontextmanager
     async def lifespan(app):
+        if runtime is not None:
+            await runtime.start()
+            with suppress(Exception):
+                catalog.set(await runtime.voices())
+                catalog.default = runtime.default_voice(catalog.ids()) or catalog.default
         job = asyncio.create_task(_expire(sessions))
         try:
             yield
         finally:
             job.cancel()
             await asyncio.gather(job, return_exceptions=True)
-            sessions.records.clear()
+            sessions.save()
+            if runtime is not None:
+                await runtime.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.voice_ids = {v["id"] for v in access.voices}
+    app.state.voices = catalog
+    app.state.sessions = sessions
 
     @app.middleware("http")
     async def private(request, call_next):
@@ -800,8 +822,104 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None):
         )
         return response
 
-    app.add_api_route("/local/ticket", access.ticket, methods=["POST"])
-    app.add_api_route("/v1/audio/voices", access.catalog, methods=["GET"])
+    @app.post("/local/ticket")
+    async def ticket(request: Request):
+        return await access.ticket(request, catalog.rows)
+
+    @app.get("/v1/audio/voices")
+    async def list_voices(request: Request):
+        if not access.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        params = request.query_params
+        rows = catalog.rows
+        try:
+            check(set(params) <= {"limit", "offset", "after", "status"})
+            check(len(params.multi_items()) == len(params))
+            check(params.get("status", "ready") == "ready")
+            limit = int(params.get("limit", "20"))
+            offset = int(params.get("offset", "0"))
+            check(1 <= limit <= 150 and offset >= 0)
+            if "after" in params:
+                check("offset" not in params)
+                offset = [row["id"] for row in rows].index(params["after"]) + 1
+        except ValueError:
+            return JSONResponse(error("invalid_public_request")["data"], status_code=400)
+        data = rows[offset : offset + limit]
+        more = offset + len(data) < len(rows)
+        return {
+            "object": "list",
+            "data": data,
+            "has_more": more,
+            "first_id": data[0]["id"] if data else None,
+            "last_id": data[-1]["id"] if data else None,
+            "next_cursor": data[-1]["id"] if more else None,
+        }
+
+    @app.post("/v1/audio/voices")
+    async def register_voice(request: Request):
+        """Register a zero-shot voice from 2-30 s of speech: JSON {id, name, language, sample_rate, audio(base64 PCM16 mono)}."""
+        if not access.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        if runtime is None:
+            return JSONResponse(error("unsupported_control")["data"], status_code=501)
+        body = bytearray()
+        async for part in request.stream():
+            body.extend(part)
+            if len(body) > 8 * 1024 * 1024:
+                return Response(status_code=413)
+        try:
+            payload = json.loads(body)
+            pcm = base64.b64decode(payload["audio"], validate=True)
+            voice = await runtime.register_voice(
+                str(payload["id"]), str(payload.get("name", "")), str(payload.get("language", "")), pcm,
+                int(payload.get("sample_rate", 16000)),
+            )
+            catalog.set(await runtime.voices())
+        except (ValueError, KeyError, TypeError) as exc:
+            detail = error("invalid_public_request")["data"]
+            detail["error"]["message"] = str(exc)[:200] or detail["error"]["message"]
+            return JSONResponse(detail, status_code=400)
+        except Exception:
+            return JSONResponse(error("unavailable")["data"], status_code=503)
+        return JSONResponse({"object": "audio.voice", **voice}, status_code=201)
+
+    @app.post("/v1/files")
+    async def upload_file(request: Request):
+        """Multipart upload (fields: purpose=user_data, file) of an input for background tasks."""
+        if not access.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        from .engine.agent import MAX_FILE, Vault
+
+        try:
+            form = await request.form(max_files=1, max_part_size=MAX_FILE + 1024)
+            upload = form["file"]
+            data = await upload.read()
+            check(form.get("purpose", "user_data") == "user_data" and 0 < len(data) <= MAX_FILE)
+            row = Vault("operator").put(Path(upload.filename or "upload.txt").name, data)
+        except Exception:
+            return JSONResponse(error("invalid_public_request")["data"], status_code=400)
+        public = {k: row[k] for k in ("id", "bytes", "created_at", "purpose")}
+        return JSONResponse({"object": "file", "filename": row["name"], **public}, status_code=201)
+
+    @app.get("/v1/files/{file_id}/content")
+    async def download_file(file_id: str, request: Request):
+        if not access.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        from .engine.agent import Vault
+
+        row = Vault("operator").get(file_id)
+        if row is None:
+            return JSONResponse(error("unknown_item")["data"], status_code=404)
+        headers = {"Content-Disposition": "attachment"}
+        return Response(Path(row["path"]).read_bytes(), media_type="application/octet-stream", headers=headers)
+
+    @app.get("/v1/health")
+    async def health(request: Request):
+        if not access.operator(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        info = await runtime.health() if runtime is not None else {}
+        return {"status": "ok", "active_sessions": sum(s.active for s in sessions.records.values()), **info}
+
     if launcher:
 
         @app.get("/local/instance")
@@ -827,14 +945,16 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None):
             history = sessions.attach(
                 ws.query_params.get("user", ""), {} if interpretation else frame, principal
             )
-            async with engine(history.config.prompt()) as conn:
-                relay = Relay(ws, conn, history, sessions, interpretation)
+            async with engine(history, interpretation) as conn:
+                relay = Relay(ws, conn, history, sessions, catalog, interpretation)
                 await relay.serve()
         except (WebSocketDisconnect, OSError):
             return
         except Exception as exc:
             # Never expose the bearer, model internals, prompts or frames in logs/errors.
             code = exc.code if isinstance(exc, Invalid) else "unavailable"
+            if not isinstance(exc, Invalid):
+                print("[gateway] session failed:", type(exc).__name__, flush=True)
             with suppress(OSError, RuntimeError, WebSocketDisconnect):
                 await ws.send_json(error(code))
         finally:
@@ -864,7 +984,7 @@ def _already_running(port, launcher):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument(
         "--open", action="store_true", help="Open the private browser launcher on this device"
@@ -872,11 +992,13 @@ def main():
     options = parser.parse_args()
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     launcher = HOME / ("open.html" if options.port == PORT else f"open-{options.port}.html")
-    # Claim the port before rotating the login code. Repeated double clicks
+    # Claim the port before rotating the login code. Repeated launches
     # must never invalidate the gateway already in use.
     with socket.socket() as listener:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             listener.bind(("127.0.0.1", options.port))
         except OSError:
@@ -890,11 +1012,16 @@ def main():
 
 
 def _run(listener, launcher, options):
+    from .live_sessions import Store
+
     key = HOME / "token.txt"
     if not key.exists():
         with key.open("x", encoding="ascii") as handle:
             handle.write(secrets.token_urlsafe(48))
-    app = create_app(key.read_text(encoding="ascii").strip(), port=options.port, launcher=launcher)
+        key.chmod(0o600)
+    app = create_app(
+        key.read_text(encoding="ascii").strip(), port=options.port, launcher=launcher, store=Store(HOME / "memory.json")
+    )
     if options.open:
         import threading
 
@@ -907,7 +1034,7 @@ def _run(listener, launcher, options):
         proxy_headers=False,
         access_log=False,
         ws_max_size=12 * 1024 * 1024,
-        ws_max_queue=8,
+        ws_max_queue=32,
         ws_per_message_deflate=False,
         log_level="warning",
     )

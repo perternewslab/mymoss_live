@@ -109,3 +109,6 @@ label textarea,select{resize:vertical;border-radius:12px;border:1px solid var(--
   #compose textarea{font-size:16px}
   article{font-size:14px;margin-bottom:15px}
 }
+#latency{margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(17,163,118,.12);color:#0b7a5a;font-size:12px;font-variant-numeric:tabular-nums}
+#translateHint select{height:32px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:transparent;color:inherit;padding:0 6px;max-width:130px}
+#translateHint small{opacity:.7}
