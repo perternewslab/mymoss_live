@@ -22,25 +22,29 @@
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -c constraints.txt -r requirements.txt -r requirements-dev.txt
 
+deploy/gpu.sh doctor                                                 # 主机够不够格，只读不写
 deploy/gpu.sh sync && deploy/gpu.sh secrets && deploy/gpu.sh setup   # 首次：约 10 分钟
-deploy/gpu.sh start
+deploy/gpu.sh start && deploy/gpu.sh wait                            # 等到四个进程都就绪
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.smoke"         # 端到端自检，应以 ALL CHECKS PASSED 结束
 deploy/gpu.sh tunnel        # 保持运行
 deploy/gpu.sh open          # 打印一次性的浏览器登录链接
 ```
 
-用 Chrome 或 Edge 打开链接即可对话。程序接入、配置项和协议说明见[使用与接口](LIVE_GATEWAY.md)。
+在一台新主机上从头部署，照[部署手册](deploy/README.md)做：它写明了每一步应该看到什么、出错时怎么办，可以直接交给智能体执行。
+
+用 Chrome 或 Edge 打开链接即可对话。想直接在手机上试，执行 `deploy/gpu.sh phone`，它会打开一个带访问码的 HTTPS 入口并给出链接和二维码（见[用手机直接打开](LIVE_GATEWAY.md#用手机直接打开)）。程序接入、配置项和协议说明见[使用与接口](LIVE_GATEWAY.md)。
 
 ## 目录
 
 | 目录 | 用途 |
 | --- | --- |
-| [server](server) | 网关、会话与记忆、音频编解码、媒体、工具状态机、MOSS 对照客户端 |
+| [server](server) | 网关、给手机用的 HTTPS 入口、会话与记忆、音频编解码、媒体、工具状态机、MOSS 对照客户端 |
 | [server/engine](server/engine) | 对话引擎：话轮判断、回复生成与播放、模型路由、同传、后台任务、提示词 |
 | [server/speech](server/speech) | GPU 上的识别进程与合成进程、VAD、变速、进程间客户端 |
 | [server/voices](server/voices) | 内置音色的参考录音与目录 |
 | [web/live-demo](web/live-demo) | 网页客户端：音视频采集、播放回执、同传，无需构建 |
-| [deploy](deploy) | GPU 主机的安装、启停、隧道脚本 |
-| [tools](tools) | [对照评测与长通话测试](tools/duplex)、[话轮判断评测](tools/reflex_eval.py)、[知识问答可靠性实验](tools/knowledge_eval.py)、[语音自检](tools/speech_check.py)、[声音质量测量](tools/voice_quality.py)、[网页检查](tools/browser_check.py)、[音色设计](tools/design_voices.py) |
+| [deploy](deploy) | [部署手册](deploy/README.md)，GPU 主机的检查、安装、启停、隧道脚本 |
+| [tools](tools) | [部署后的端到端自检](tools/smoke.py)、[对照评测与长通话测试](tools/duplex)、[话轮判断评测](tools/reflex_eval.py)、[知识问答可靠性实验](tools/knowledge_eval.py)、[语音自检](tools/speech_check.py)、[声音质量测量](tools/voice_quality.py)、[网页检查](tools/browser_check.py)、[音色设计](tools/design_voices.py) |
 | [tests](tests) | 不需要 GPU 和网络的单元测试与协议测试 |
 | [docs](docs) | 架构、实测结果、MOSS 研究，以及拆分前的[首测](docs/live-results/README.md)和[复测](docs/live-retest/README.md)记录 |
 | [archive](archive/README.md) | 拆分前的 Windows 本机实现与原家庭应用说明 |

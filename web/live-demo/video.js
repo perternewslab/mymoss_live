@@ -1,5 +1,6 @@
-// VP8 elementary frames, one tagged-v1 packet per frame. No camera access at page load.
-export async function shareVideo(source, preview, connected, send, current, stopped) {
+// Encoded frames (VP8, or H.264 Annex B where VP8 is not offered), one tagged-v1 packet per frame.
+// No camera access at page load. `facing` picks the back ("environment") or front ("user") camera of a phone.
+export async function shareVideo(source, preview, connected, send, current, stopped, facing = 'environment') {
   const screen = source === 'screen'
   let stream, encoder, timer, announced = false, closed = false
   const stop = (msg='') => {
@@ -22,11 +23,15 @@ export async function shareVideo(source, preview, connected, send, current, stop
       throw Error('浏览器不支持共享画面。请试试电脑版 Edge 或 Chrome。')
     }
     const request = screen ? navigator.mediaDevices.getDisplayMedia({video:true, audio:false}) :
-      navigator.mediaDevices.getUserMedia({video:{width:960,height:720},audio:false})
+      navigator.mediaDevices.getUserMedia({
+        video:{width:{ideal:960},height:{ideal:720},facingMode:{ideal:facing}}, audio:false
+      })
     const [room,media] = await Promise.allSettled([connected,request])
     stream = media.value
-    if (!stream || !current() || !room.value?.codec || room.value.codec.codec !== 'vp8') {
-      throw Error('画面未开启，请检查浏览器权限。')
+    const formats = {vp8:{codec:'vp8'}, h264:{codec:'avc1.42E01F', avc:{format:'annexb'}}}
+    const format = formats[room.value?.codec?.codec]
+    if (!stream || !current() || !format) {
+      throw Error(stream ? '这个浏览器的视频编码与服务不匹配，画面未开启。' : '画面未开启，请检查浏览器权限。')
     }
     preview.srcObject = stream
     await preview.play()
@@ -50,7 +55,7 @@ export async function shareVideo(source, preview, connected, send, current, stop
       error: () => stop('视频编码失败，画面已关闭。')
     })
     const fps = Math.min(4, info.fps || 4)
-    encoder.configure({codec:'vp8',width:canvas.width,height:canvas.height,framerate:fps,
+    encoder.configure({...format,width:canvas.width,height:canvas.height,framerate:fps,
       bitrate:Math.min(info.bitrate_kbps || 800,800)*1000,latencyMode:'realtime'})
     stream.getVideoTracks()[0].onended = () => stop()
     send({action:'video.state', source, enabled:true})

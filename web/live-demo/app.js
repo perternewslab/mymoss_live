@@ -8,9 +8,22 @@ const txt = (id, text) => { $(id).textContent = text }
 const notice = msg => { txt('notice', msg); show('notice', !!msg) }
 const micLabel = $('voice').querySelector('span')
 const permissionHint = '登录链接已失效。请在服务器上运行 deploy/gpu.sh open 获取新的链接。'
-let code = location.hash.slice(1)
+// Two ways to reach this page. Behind the SSH tunnel (127.0.0.1) the link carries a one-time code.
+// Through the HTTPS entrance, on a phone, the visitor has a standing access code kept in this browser.
+const entrance = !['127.0.0.1', 'localhost'].includes(location.hostname)
+const recall = () => { try { return localStorage.getItem('live-code') || '' } catch { return '' } }
+const remember = value => {
+  try { value ? localStorage.setItem('live-code', value) : localStorage.removeItem('live-code') } catch { /* private mode */ }
+}
+let code = decodeURIComponent(location.hash.slice(1))
 history.replaceState(null, '', location.pathname)
+if (entrance) {
+  if (code.startsWith('k=')) remember(code.slice(2))
+  code = recall()
+}
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 let room, mic, video, inputImage, run, hearing, pending, translating = false, heardAt = 0, heardSilence = 0, defaultVoice = 'xiaoya'
+let facing = 'environment', wake, cameraCodecs = []
 const prefs = { role: $('role').value, pace: 'normal', language: 'auto', speed:'1', speaker:'xiaoya' }
 const LANGS = {zh:'中文', en:'English', ja:'日本語', ko:'한국어', de:'Deutsch', fr:'Français', es:'Español', ru:'Русский',
   it:'Italiano', pt:'Português', tr:'Türkçe', el:'Ελληνικά', id:'Bahasa Indonesia', ms:'Bahasa Melayu'}
@@ -45,12 +58,13 @@ function configure() {
     persona: { name: '小芽', prompt: prefs.role },
     reply_language: prefs.language, scenario: {preset: prefs.pace}
   }})
-  send({action:'media.output.configure', speed:Number(prefs.speed)})
+  // A phone on a mobile network receives sound in bursts: let the service send a little further ahead.
+  send({action:'media.output.configure', speed:Number(prefs.speed), ...(entrance ? {delivery_lead_ms:700} : {})})
 }
 function render() {
   const ready = active(), connecting = room && !ready
   document.body.classList.toggle('online', ready)
-  txt('network', ready ? '已连接' : connecting ? '连接中' : '未连接')
+  txt('network', ready ? (room.rtt ? `已连接 · 网络 ${room.rtt} ms` : '已连接') : connecting ? '连接中' : '未连接')
   txt('title', connecting ? '正在连接小芽…' : hearing ? '我在听…' : run ?
     (room?.player?.playing ? '小芽正在说话' : '正在思考…') :
     mic ? '我在听，直接说吧' : translating ? '双向实时口译' : ready ? '随时可以继续' : '想聊点什么？')
@@ -63,7 +77,10 @@ function render() {
   show('end', !!room)
   show('media', !translating)
   show('watch', !!video)
-  txt('watch', room?.watch ? '提醒已开启' : '画面提醒')
+  show('flip', video?.source === 'camera')
+  show('share', !!navigator.mediaDevices?.getDisplayMedia)
+  $('watch').setAttribute('aria-pressed', !!room?.watch)
+  $('watch').lastElementChild.textContent = room?.watch ? '提醒已开启' : '画面提醒'
   show('translateHint', translating)
   show('interrupt', !!run && !translating)
   show('retention', !run || translating)
@@ -78,7 +95,7 @@ function render() {
   $('settings').disabled = translating
   for (const [btn, source] of [['webcam','camera'],['share','screen']]) {
     $(btn).setAttribute('aria-pressed', video?.source === source)
-    const unsupported = ready && !room.codec
+    const unsupported = (ready && !room.codec) || !window.VideoEncoder
     $(btn).disabled = !!connecting || unsupported
     $(btn).title = unsupported ? '服务未启用视频解码，可继续使用语音和图片。' : ''
   }
@@ -130,12 +147,14 @@ function receive(s, data) {
     s.negotiating = !translating
     if (!translating) configure()
     send({action:'media.mode', binary_protocol:'tagged-v1'})
-    send(translating ? {action:'media.configure'} : {
-      action:'media.configure', video:{stream:{codecs:['vp8']}, interval_ms:1000}
+    send(translating || !cameraCodecs.length ? {action:'media.configure'} : {
+      action:'media.configure', video:{stream:{codecs:cameraCodecs}, interval_ms:1000}
     })
   } else if (action === 'media.configured') {
     s.codec = d.video?.stream
     s.attached()
+  } else if (action === 'pong') {
+    if (typeof d.client_timestamp === 'number') s.rtt = Math.max(1, Math.round(performance.now() - d.client_timestamp))
   } else if (action === 'visual.watch.updated') s.watch = d.enabled
   else if (action === 'visual.watch.matched' || action === 'visual.watch.failed') {
     s.watch = false
@@ -157,8 +176,10 @@ function receive(s, data) {
   else if (action.startsWith('output.transcript.')) line('o'+d.run_id, false, d.text)
   else if (action === 'response.audio.context') {
     if (heardAt && !translating) {
-      // From the end of the user's speech (as the service saw it) to the first audio arriving here.
-      txt('latency', `响应 ${Math.round(performance.now() - heardAt + heardSilence)} ms`)
+      // From the end of the user's speech (as the service saw it) to the first audio arriving here, plus the
+      // network round trip that the service cannot see: the last words travelling there, the first sound back.
+      const service = Math.round(performance.now() - heardAt + heardSilence)
+      txt('latency', `响应 ${service + (s.rtt || 0)} ms`)
       show('latency', true)
       heardAt = 0
     }
@@ -179,6 +200,7 @@ function receive(s, data) {
 async function connect() {
   if (room) return room.promise
   notice('')
+  show('trust', false)
   clearLog()
   const s = room = { ctx: new AudioContext({latencyHint:'interactive'}) }
   render()
@@ -189,6 +211,10 @@ async function connect() {
       clearTimeout(s.timer)
       s.ready = true
       s.start = performance.now()
+      const ping = () => send({action:'ping', timestamp:performance.now()})
+      s.pinger = setInterval(ping, 3000)
+      ping()
+      keepAwake(true)
       resolve(s)
       render()
     }
@@ -200,23 +226,32 @@ async function connect() {
       body:JSON.stringify({code})
     })
     if (room !== s) return
-    if (!res.ok) return close(permissionHint)
+    if (!res.ok) {
+      if (!entrance) return close(permissionHint)
+      close('')
+      return askCode(res.status === 403 ? '访问码不对，或者已经更换。请重新输入。' : '服务器暂时没有响应，请稍后再试。')
+    }
     const {ticket, voices} = await res.json()
     if (room !== s) return
-    code = ''
+    if (!entrance) code = ''
     if (Array.isArray(voices)) applyVoices(voices)
     const path = translating ? `/interpret?source=${$('srcLang').value}&target=${$('tgtLang').value}&bidirectional=1&` : '?'
-    const ws = s.ws = new WebSocket('ws://'+location.host+'/v1/realtime'+path+'model=moss-live-1.1',
+    const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://'
+    const ws = s.ws = new WebSocket(scheme+location.host+'/v1/realtime'+path+'model=moss-live-1.1',
       ['live-v1','bearer.'+ticket])
     s.player = new LivePlayback(s.ctx, item => { if (room === s) send(item) })
     ws.binaryType = 'arraybuffer'
-    ws.onopen = () => { if (room === s) send({action:'attach_session'}) }
+    ws.onopen = () => { s.opened = true; if (room === s) send({action:'attach_session'}) }
     ws.onmessage = e => {
       if (room !== s) return
       try { receive(s, e.data) } catch { close('收到无效的媒体数据，已断开。') }
     }
     ws.onclose = ws.onerror = () => {
-      if (room === s) close('连接已断开，请检查服务状态。')
+      if (room !== s) return
+      // The page loaded but the socket never opened: on iOS that is an untrusted certificate, not a dead server.
+      const untrusted = entrance && apple && !s.opened
+      close(untrusted ? '' : '连接已断开，请检查服务状态。')
+      show('trust', untrusted)
     }
   }).catch(() => { if (s === room) close('无法连接服务，请重新打开。') })
   return s.promise
@@ -235,6 +270,10 @@ function stopMic() {
 }
 async function startMic() {
   if (mic) return stopMic()
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return notice('浏览器只在 https:// 开头的页面上开放麦克风。请用带 https 的地址重新打开这个页面。')
+  }
+  if (entrance && !code) return askCode()
   const s = await connect().catch(() => null)
   if (!s || s.opening) return
   s.opening = true
@@ -244,9 +283,11 @@ async function startMic() {
     s.loaded = true
     if (room !== s || document.hidden) return
     stream = await navigator.mediaDevices.getUserMedia({
-      audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false
+      audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false
     })
     if (room !== s || document.hidden) return stream.getTracks().forEach(t => t.stop())
+    // Phones suspend audio output for a moment when the microphone opens.
+    if (s.ctx.state !== 'running') await s.ctx.resume().catch(() => {})
     const node = new AudioWorkletNode(s.ctx,'live-capture',{channelCount:1,channelCountMode:'explicit'})
     const source = s.ctx.createMediaStreamSource(stream)
     mic = {tracks:stream.getTracks(),node,source}
@@ -282,6 +323,8 @@ function close(msg='') {
     } else s.ws?.close()
     s.player?.close()
     clearTimeout(s.timer)
+    clearInterval(s.pinger)
+    keepAwake(false)
     void s.ctx.close()
     s.reject()
   }
@@ -306,6 +349,66 @@ function reset(mode=translating) {
   $('message').value = ''
   clearImage()
 }
+// Keep the screen on during a call: a phone that locks itself ends the conversation.
+async function keepAwake(on) {
+  try {
+    if (on && !wake && navigator.wakeLock) {
+      wake = await navigator.wakeLock.request('screen')
+      wake.onrelease = () => { wake = null }
+    } else if (!on && wake) {
+      const lock = wake
+      wake = null
+      await lock.release()
+    }
+  } catch { /* not available, or the page is hidden */ }
+}
+function askCode(msg='') {
+  txt('gateHint', msg || '访问码只保存在这部设备的浏览器里。')
+  $('gateHint').classList.toggle('bad', !!msg)
+  $('passcode').value = ''
+  if (!$('gate').open) $('gate').showModal()
+}
+// Checking a code costs one unused ticket and brings the voice list along.
+async function verify(value) {
+  const res = await fetch('/local/ticket', {
+    method:'POST', headers:{'X-Local-Live':'1','Content-Type':'application/json'}, body:JSON.stringify({code:value})
+  }).catch(() => null)
+  if (!res?.ok) return res ? res.status : 0
+  const {voices} = await res.json()
+  if (Array.isArray(voices)) applyVoices(voices)
+  return 200
+}
+$('gate').addEventListener('cancel', e => e.preventDefault())
+$('gate').querySelector('form').onsubmit = async e => {
+  e.preventDefault()
+  const value = $('passcode').value.trim()
+  if (!value) return
+  const status = await verify(value)
+  if (status !== 200) return askCode(status === 403 ? '访问码不对，请再试一次。' : '服务器暂时没有响应，请稍后再试。')
+  code = value
+  remember(value)
+  $('gate').close()
+  notice('')
+}
+if (entrance) {
+  if (!code) askCode()
+  else verify(code).then(status => {
+    if (status === 403) { code = ''; remember(''); askCode('访问码已经更换，请重新输入。') }
+  })
+}
+if (window.VideoEncoder) {
+  // Chrome encodes VP8. Safari may only offer H.264; the service decodes both.
+  const probe = async extra => {
+    try { return (await VideoEncoder.isConfigSupported({width:640, height:480, framerate:4, bitrate:500000, ...extra})).supported }
+    catch { return false }
+  }
+  Promise.all([probe({codec:'vp8'}), probe({codec:'avc1.42E01F', avc:{format:'annexb'}})]).then(([vp8, h264]) => {
+    cameraCodecs = [vp8 && 'vp8', h264 && 'h264'].filter(Boolean)
+  })
+}
+document.addEventListener('pointerdown', () => {
+  if (room && room.ctx.state !== 'running' && room.ctx.state !== 'closed') room.ctx.resume().catch(() => {})
+}, true)
 $('voice').onclick = startMic
 $('end').onclick = () => close()
 $('interrupt').onclick = () => { if (run) send({action:'response.cancel', run_id:run}) }
@@ -346,6 +449,7 @@ $('starters').onclick = e => {
 $('compose').onsubmit = async e => {
   e.preventDefault()
   if ($('send').disabled) return
+  if (entrance && !code) return askCode()
   const s = await connect().catch(() => null)
   if (room !== s || !s || pending) return
   const text = $('message').value.trim() || '这张图片里有什么？'
@@ -400,14 +504,21 @@ for (const [btn, source] of [['webcam','camera'],['share','screen']]) {
     const current = room
     try {
       video = await shareVideo(source, $('preview'), promise, send, () => current === room && !document.hidden,
-        msg => { video = null; notice(msg); render() })
+        msg => { video = null; notice(msg); render() }, facing)
       notice('')
     } catch (err) { notice(err.message || '无法开启画面。') }
     finally { sharing = false; render() }
   }
 }
+$('flip').onclick = () => {
+  if (sharing || video?.source !== 'camera') return
+  facing = facing === 'environment' ? 'user' : 'environment'
+  video.stop()
+  $('webcam').click()
+}
 window.addEventListener('pagehide', () => close())
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && room?.ready) keepAwake(true)
   if (document.hidden && (mic || video)) {
     stopMic()
     video?.stop()

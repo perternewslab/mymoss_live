@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>小芽 Live · 实时语音与视觉</title>
   <link rel="stylesheet" href="style.css">
@@ -21,6 +21,8 @@
     <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
     <symbol id="level" viewBox="0 0 24 24"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8M21 10v4"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 5h4"/></symbol>
+    <symbol id="flipcam" viewBox="0 0 24 24"><path d="M20 8a8.5 8.5 0 0 0-15-2M4 16a8.5 8.5 0 0 0 15 2M5 2v4h4m10 16v-4h-4"/></symbol>
     <symbol id="chat" viewBox="0 0 24 24"><path d="M8 19H6l-4 3V8a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H8ZM7 9h10m-10 4h6"/></symbol>
   </svg>
   <header>
@@ -35,7 +37,7 @@
   </header>
   <main>
     <section class="stage" aria-label="实时语音">
-      <div class="meter"><span id="network">未连接</span><span id="latency" hidden></span><button id="watch" hidden>画面提醒</button><time id="time">00:00</time></div>
+      <div class="meter"><span id="network">未连接</span><span id="latency" hidden></span><time id="time">00:00</time></div>
       <div class="visual">
         <canvas id="wave" aria-hidden="true"></canvas>
         <video id="preview" autoplay playsinline muted hidden></video>
@@ -51,6 +53,8 @@
         </div>
         <div id="media" class="row">
           <button id="webcam" aria-pressed="false"><svg><use href="#camera"/></svg>摄像头</button>
+          <button id="flip" aria-label="切换前后摄像头" title="切换前后摄像头" hidden><svg><use href="#flipcam"/></svg></button>
+          <button id="watch" aria-pressed="false" title="画面里出现指定的情况时提醒我" hidden><svg><use href="#bell"/></svg><span>画面提醒</span></button>
           <button id="share" aria-pressed="false"><svg><use href="#screen"/></svg>共享屏幕</button>
         </div>
         <div id="translateHint" class="row" hidden>
@@ -76,6 +80,15 @@
       </div>
       <div id="log" role="log" aria-label="对话字幕" hidden></div>
       <div id="notice" role="alert" hidden></div>
+      <div id="trust" role="alert" hidden>
+        <strong>还差一步：让这部 iPhone 或 iPad 信任本服务器的证书</strong>
+        <ol>
+          <li><a href="/ca.crt">点这里下载证书</a>，在弹出的提示里选“允许”。</li>
+          <li>打开“设置”，点顶部的“已下载描述文件”，安装 Xiaoya Live private authority。</li>
+          <li>进入“设置 → 通用 → 关于本机 → 证书信任设置”，打开它的开关。</li>
+          <li>回到这个页面，刷新后再点“开始语音”。</li>
+        </ol>
+      </div>
       <form id="compose">
         <div id="attachment" hidden><img alt="等待发送的图片"><button id="remove" type="button" aria-label="移除图片"><svg><use href="#cross"/></svg></button></div>
         <div class="row">
@@ -97,6 +110,16 @@
       <label>小芽的声音<select id="speaker"><option value="xiaoya">小芽</option></select></label>
       <label>朗读速度<select id="speed"><option value="0.8">慢速 · 0.8 倍</option><option value="1" selected>正常 · 1 倍</option><option value="1.2">快速 · 1.2 倍</option></select></label>
       <button class="primary" value="save">应用设置</button>
+    </form>
+  </dialog>
+  <dialog id="gate">
+    <form>
+      <div class="bar"><h2>访问码</h2></div>
+      <label>请输入这台服务器的访问码
+        <input id="passcode" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+      </label>
+      <small id="gateHint">访问码只保存在这部设备的浏览器里。</small>
+      <button class="primary">进入</button>
     </form>
   </dialog>
   <dialog id="reminder">

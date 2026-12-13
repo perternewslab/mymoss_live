@@ -4,3 +4,5 @@
 ruff>=0.17
 httpx2>=2.18
 edge-tts>=7
+# QR code of the phone link printed by deploy/gpu.sh phone.
+segno>=1.6

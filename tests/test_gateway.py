@@ -1,8 +1,12 @@
 """The WebSocket wire protocol end to end, with scripted speech and no models or network."""
 
+import asyncio
 import base64
 import json
 import secrets
+import shutil
+import ssl
+import subprocess
 import tempfile
 import unittest
 from contextlib import asynccontextmanager
@@ -11,7 +15,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from server import codecs, live_gateway
+from server import codecs, live_gateway, live_public
 from server.live_sessions import Sessions, Store
 from tests.fakes import SILENCE, make_session, speech
 
@@ -342,6 +346,175 @@ class GatewayCase(unittest.TestCase):
             call.attach()
             call.send("session.update", session={})
             self.assertEqual(call.until("error")["error"]["code"], "invalid_request")
+
+
+class LateWorker:
+    """A runtime whose synthesis worker is not up yet when the gateway starts, as on a cold start of all services."""
+
+    def __init__(self):
+        self.up = False
+
+    async def start(self):
+        pass
+
+    async def close(self):
+        pass
+
+    async def voices(self):
+        if not self.up:
+            raise ConnectionError("synthesis worker is still loading")
+        return VOICES
+
+    def default_voice(self, ids):
+        return "xiaoya" if "xiaoya" in ids else None
+
+
+class ColdStart(unittest.TestCase):
+    def test_voice_list_arrives_once_the_synthesis_worker_is_up(self):
+        worker, factory = LateWorker(), Factory()
+        app = live_gateway.create_app(AUTH, engine=factory, runtime=worker, delegations={"none"})
+        with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 50000)) as client:
+            self.assertEqual(client.get("/v1/audio/voices", headers=HEADERS).json()["data"], [])
+            worker.up = True
+            live_gateway.time.sleep(2.1)  # the gateway asks again at most every two seconds
+            listed = client.get("/v1/audio/voices", headers=HEADERS).json()["data"]
+            self.assertEqual([voice["id"] for voice in listed], ["xiaoya", "luna"])
+            with client.websocket_connect(URL, headers=HEADERS) as ws:
+                call = Call(ws)
+                call.attach()
+                call.send("change_voice", voice_name="luna")
+                self.assertEqual(call.until("voice_changed")["name"], "luna")
+
+
+PUBLIC = "https://203.0.113.5:30155"
+PUBLIC_WS = "wss://203.0.113.5:30155/v1/realtime?model=moss-live-1.1"
+CODE = "ABCD-EFGH-JKMN-PQRS"
+
+
+class EntranceCase(unittest.TestCase):
+    """The HTTPS way in for phones: the page and a conversation for holders of the access code, nothing more."""
+
+    def setUp(self):
+        self.factory = Factory()
+        self.folder = tempfile.TemporaryDirectory()
+        authority = Path(self.folder.name) / "ca.crt"
+        authority.write_bytes(b"-----BEGIN CERTIFICATE-----")
+        entrance = live_public.Entrance(30155, 10100, PUBLIC, "203.0.113.5:30155", CODE, authority, authority, authority)
+        self.app = live_gateway.create_app(AUTH, engine=self.factory, voices=VOICES, entrance=entrance)
+        # The front door passes connections on from loopback, so the peer address says nothing about the visitor.
+        self.phone = TestClient(self.app, base_url=PUBLIC, client=("127.0.0.1", 40000))
+        self.phone.__enter__()
+        self.desk = TestClient(self.app, base_url=ORIGIN, client=("127.0.0.1", 50000))
+        self.browser = {"Origin": PUBLIC, "X-Local-Live": "1"}
+
+    def tearDown(self):
+        self.phone.__exit__(None, None, None)
+        self.folder.cleanup()
+
+    def ticket(self, code=CODE):
+        return self.phone.post("/local/ticket", json={"code": code}, headers=self.browser)
+
+    def test_serves_the_page_and_nothing_of_the_operator_api(self):
+        self.assertEqual(self.phone.get("/").status_code, 200)
+        self.assertIn("javascript", self.phone.get("/app.js").headers["content-type"])
+        self.assertEqual(self.phone.get("/ca.crt").content, b"-----BEGIN CERTIFICATE-----")
+        operator = {"Authorization": "Bearer " + AUTH}
+        for method, path in (("GET", "/v1/health"), ("GET", "/v1/audio/voices"), ("POST", "/v1/files"), ("GET", "/local/instance")):
+            self.assertEqual(self.phone.request(method, path, headers=operator).status_code, 404, path)
+        with self.assertRaises(WebSocketDisconnect), self.phone.websocket_connect(PUBLIC_WS, headers=operator):
+            pass  # the service credential opens nothing here
+
+    def test_must_be_addressed_by_its_public_name(self):
+        self.assertEqual(self.phone.get("/", headers={"Host": "evil.example"}).status_code, 403)
+        # Naming the loopback address through the front door does not turn a visitor into a local user.
+        self.assertEqual(self.phone.get("/", headers={"Host": "127.0.0.1:18770"}).status_code, 403)
+        self.assertEqual(self.phone.post("/local/ticket", json={"code": CODE}, headers={**self.browser, "Origin": "https://evil.example"}).status_code, 403)
+        # The access code is not a login for the loopback side either.
+        local = {"Origin": ORIGIN, "X-Local-Live": "1", "Host": "127.0.0.1:18770"}
+        self.assertEqual(self.desk.post("/local/ticket", json={"code": CODE}, headers=local).status_code, 403)
+
+    def test_access_code_opens_a_conversation(self):
+        self.assertEqual(self.ticket("WRONG-CODE-0000-0000").status_code, 403)
+        self.assertEqual(self.ticket("").status_code, 403)
+        granted = self.ticket(" abcd efgh-jkmn pqrs ")  # as typed on a phone
+        self.assertEqual(granted.status_code, 200)
+        self.assertIn("Secure", granted.headers["set-cookie"])
+        self.assertEqual([voice["id"] for voice in granted.json()["voices"]], ["xiaoya", "luna"])
+        ticket = granted.json()["ticket"]
+        with self.phone.websocket_connect(PUBLIC_WS, headers={"Origin": PUBLIC}, subprotocols=["live-v1", "bearer." + ticket]) as ws:
+            self.assertEqual(Call(ws).attach()["delegation"], "none")
+        with self.assertRaises(WebSocketDisconnect), self.phone.websocket_connect(
+            PUBLIC_WS, headers={"Origin": PUBLIC}, subprotocols=["live-v1", "bearer." + ticket]
+        ):
+            pass  # a ticket is used once
+        again = self.ticket()
+        self.assertNotIn("set-cookie", again.headers)  # the same phone keeps its identity
+
+    def test_no_background_worker_for_visitors(self):
+        ticket = self.ticket().json()["ticket"]
+        with self.phone.websocket_connect(PUBLIC_WS, headers={"Origin": PUBLIC}, subprotocols=["live-v1", "bearer." + ticket]) as ws:
+            ws.send_json({"action": "attach_session", "delegation": {"type": "server"}})
+            self.assertEqual(json.loads(ws.receive()["text"])["data"]["error"]["code"], "delegation_unavailable")
+
+
+class EntranceParts(unittest.IsolatedAsyncioTestCase):
+    def test_access_code_is_created_once_and_forgiving_to_type(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "public.key"
+            code = live_public.access_code(path)
+            self.assertRegex(code, r"^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$")
+            self.assertEqual(live_public.access_code(path), code)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(live_public.normalize(" ab1o-il0u "), "AB10110V")
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")
+    def test_certificate_names_the_address_and_keeps_its_authority(self):
+        with tempfile.TemporaryDirectory() as folder:
+            chain, key, authority = live_public.certificate(folder, "203.0.113.5")
+            trusted = ssl.create_default_context(cafile=str(authority))
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(chain, key)
+            shown = subprocess.run(
+                ["openssl", "x509", "-noout", "-ext", "subjectAltName,extendedKeyUsage", "-in", str(Path(folder) / "leaf.crt")],
+                capture_output=True, text=True, check=True,
+            ).stdout  # fmt: skip
+            self.assertIn("IP Address:203.0.113.5", shown)
+            self.assertIn("TLS Web Server Authentication", shown)
+            self.assertGreaterEqual(len(trusted.get_ca_certs()), 1)
+            before = (authority.read_bytes(), chain.read_bytes())
+            live_public.certificate(folder, "203.0.113.5")
+            self.assertEqual((authority.read_bytes(), chain.read_bytes()), before)  # nothing to renew
+            live_public.certificate(folder, "phone.example")
+            self.assertEqual(authority.read_bytes(), before[0])  # a phone that trusted the authority still does
+            self.assertNotEqual(chain.read_bytes(), before[1])
+
+    async def test_front_door_passes_tls_through_and_sends_plain_http_to_https(self):
+        async def echo(reader, writer):
+            writer.write(b"inner:" + await reader.read(100))
+            await writer.drain()
+            writer.close()
+
+        inner = await asyncio.start_server(echo, "127.0.0.1", 0)
+        door = await live_public.FrontDoor(0, inner.sockets[0].getsockname()[1], PUBLIC, host="127.0.0.1").start()
+        port = door.server.sockets[0].getsockname()[1]
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b"\x16\x03\x01hello")
+            self.assertEqual(await reader.read(100), b"inner:\x16\x03\x01hello")
+            writer.close()
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b"GET /index.html?x=1 HTTP/1.1\r\nHost: whatever\r\n\r\n")
+            answer = (await reader.read(400)).decode()
+            self.assertTrue(answer.startswith("HTTP/1.1 301"))
+            self.assertIn(f"Location: {PUBLIC}/index.html?x=1\r\n", answer)
+            writer.close()
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b"GET //evil.example/ HTTP/1.1\r\n\r\n")
+            self.assertIn(f"Location: {PUBLIC}/\r\n", (await reader.read(400)).decode())  # never an open redirect
+            writer.close()
+        finally:
+            await door.close()
+            inner.close()
 
 
 if __name__ == "__main__":

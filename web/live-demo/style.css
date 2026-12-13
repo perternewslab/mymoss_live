@@ -25,7 +25,6 @@ main{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(385px,1fr);gap:2
 section{border:1px solid var(--border);border-radius:28px;display:flex;flex-direction:column;overflow:hidden}
 .stage{background:radial-gradient(ellipse at 45% 42%,#f8fff1 0%,transparent 53%),linear-gradient(140deg,#e5f1e7,#d5ede6 58%,#e5ead8);padding:26px 30px;text-align:center}
 .meter{font-size:13px;color:#43605a;font-variant-numeric:tabular-nums}
-#watch{font-size:13px;padding:4px 12px;background:white;color:var(--pine);z-index:2}
 #network{display:flex;align-items:center;gap:8px}
 #network:before{content:"";background:#86a89f;width:8px;height:8px;border-radius:100%}
 .online #network:before{background:#169f6f;box-shadow:0 0 0 4px #169f6f20}
@@ -112,3 +111,26 @@ label textarea,select{resize:vertical;border-radius:12px;border:1px solid var(--
 #latency{margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(17,163,118,.12);color:#0b7a5a;font-size:12px;font-variant-numeric:tabular-nums}
 #translateHint select{height:32px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:transparent;color:inherit;padding:0 6px;max-width:130px}
 #translateHint small{opacity:.7}
+
+/* The page on a phone: dialogs that fit the screen, the access code, the certificate help. */
+dialog{max-height:92dvh;overflow:auto}
+#gate input{border-radius:12px;border:1px solid var(--border);padding:12px;background:#f9faf8;font:600 18px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;width:100%;box-sizing:border-box}
+#gateHint.bad{color:#b3261e}
+#trust{font-size:13px;line-height:1.6;background:#fff7e6;border:1px solid #f1d9a5;border-radius:14px;padding:12px 14px;margin-bottom:8px}
+#trust ol{margin:6px 0 0;padding-left:20px}
+#trust a{color:#0b7a5a;font-weight:600}
+#flip{padding:10px 12px}
+@media(max-width:780px){
+  body{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  dialog{padding:0 18px 18px}
+  dialog form{gap:14px}
+  label textarea{max-height:22dvh}
+  select,#gate input{font-size:16px}
+  /* Language pickers get a row of their own: next to the button they covered it. */
+  .tools{flex-wrap:wrap}
+  #translateHint{flex:0 0 100%;max-width:none;justify-content:center;line-height:1.3}
+  #translateHint small{display:none}
+  .meter{white-space:nowrap}
+  #translateHint select{max-width:42%}
+  #role{height:92px}
+}

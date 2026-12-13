@@ -4,6 +4,7 @@
 #   bash deploy/services.sh start [llm|asr|tts|gateway|all]
 #   bash deploy/services.sh stop  [..]
 #   bash deploy/services.sh status
+#   bash deploy/services.sh wait [seconds]     return once all four answer (default 240 s), or fail and show why
 set -euo pipefail
 
 BASE=${LIVE_BASE:-/opt/live}
@@ -55,5 +56,22 @@ case ${1:-status} in
     done
     nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || true
     for s in llm asr tts gateway; do [ -f "$LOGS/$s.log" ] && { echo "--- $s"; tail -n 3 "$LOGS/$s.log" | cut -c1-220; }; done ;;
-  *) echo "usage: services.sh start|stop|restart|status [llm|asr|tts|gateway|all]"; exit 2 ;;
+  wait)
+    # For scripts and agents: a definite answer instead of a guessed sleep. Models take a while to load.
+    limit=${2:-240}
+    deadline=$(($(date +%s) + limit))
+    up() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+    token=$APP/data/live-gateway/token.txt
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+      if up 18778 && up 18781 && up 18782 && up 18770 && [ -f "$token" ] &&
+        curl -s -m 5 -H "Authorization: Bearer $(cat "$token")" http://127.0.0.1:18770/v1/health | grep -q '"voices"'; then
+        echo "ready"
+        exit 0
+      fi
+      sleep 2
+    done
+    echo "not ready after ${limit} s. Last lines of each log:"
+    for s in llm asr tts gateway; do tail -n 2 "$LOGS/$s.log" 2>/dev/null | cut -c1-200 | sed "s/^/  $s: /"; done
+    exit 1 ;;
+  *) echo "usage: services.sh start|stop|restart|status|wait [llm|asr|tts|gateway|all]"; exit 2 ;;
 esac

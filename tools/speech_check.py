@@ -152,18 +152,25 @@ async def main():
         long = "今天我们来聊一聊太阳系。太阳系一共有八大行星，离太阳最近的是水星，然后是金星、地球和火星。"
         results = await asyncio.gather(*(speaker.say(long, v["id"]) for v in voices[:3]))
         wall = time.perf_counter() - started
+        # Each stream must be produced faster than it plays, or its listener hears gaps.
+        pace = [r["wall"] / max(r["seconds"], 0.01) for r in results]
         print(
             "3 parallel streams: first audio",
             [r["first_ms"] for r in results],
             "ms, audio",
             [r["seconds"] for r in results],
-            f"s generated in {wall:.2f}s ->",
-            "real-time capable" if wall < min(r["seconds"] for r in results) else "TOO SLOW",
+            f"s generated in {wall:.2f}s, time per second of audio",
+            [round(x, 2) for x in pace],
+            "-> keeps up with three people listening at once" if max(pace) < 1 else "-> TOO SLOW for three at once",
         )
         cancelled = await speaker.say(long, voices[0]["id"], cancel_after=1.0)
         print(f"cancel after 1.0 s: received {cancelled['seconds']} s of audio (full sentence is about {results[0]['seconds']} s)")
         pump.cancel()
+    # One listener is what every deployment must manage; three at once is a statement about capacity.
+    healthy = total and errors / total <= 0.02 and np.median(factors) < 0.8 and np.median(firsts) < 500
+    print("speech check passed" if healthy else "SPEECH CHECK FAILED: accuracy, speed or first-audio delay is out of range")
+    return 0 if healthy else 1
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    raise SystemExit(asyncio.run(main()))

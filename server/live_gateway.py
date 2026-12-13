@@ -11,7 +11,10 @@ survives restarts. ``session.memory.clear`` or ``session.close`` with
 ``forget=true`` erases it.
 
 The gateway listens on loopback only. Reach it from another machine through an
-SSH tunnel (``deploy/gpu.sh tunnel``); do not expose the port.
+SSH tunnel (``deploy/gpu.sh tunnel``); do not expose the port. To open the web
+page directly on a phone, switch on the HTTPS entrance instead
+(``LIVE_PUBLIC_PORT``, see ``live_public.py``): it serves the page and its
+WebSocket to holders of an access code, and none of the operator API.
 """
 
 import argparse
@@ -27,7 +30,7 @@ import socket
 import time
 import webbrowser
 from collections import deque
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -36,7 +39,7 @@ from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import codecs
+from . import codecs, live_public
 from .config import DATA, ROOT, env
 from .live_sessions import Invalid, Sessions, Wake, check, error, event, message
 
@@ -97,9 +100,14 @@ def _validate_reply(frame):
 
 
 class Access:
-    """The service secret never reaches the browser. Each WebSocket upgrade consumes a ticket."""
+    """The service secret never reaches the browser. Each WebSocket upgrade consumes a ticket.
 
-    def __init__(self, token, port, launcher):
+    Two ways in. Loopback: a browser on this machine (or behind an SSH tunnel) presents the one-time code
+    from the launcher file; API clients present the bearer. The HTTPS entrance, when enabled: a browser
+    anywhere presents the access code; it gets the page and a conversation, never the operator API.
+    """
+
+    def __init__(self, token, port, launcher, entrance=None):
         self.token = token
         names = [h.strip() for h in env("LIVE_HOSTS", "").split(",") if h.strip()]
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}", *names}
@@ -107,6 +115,7 @@ class Access:
         self.origin = "http://" + self.host
         self.origins = {"http://" + host for host in self.hosts}
         self.launcher = launcher
+        self.entrance = entrance
         self.browsers = {}
         self.tickets = {}
         self.rotate()
@@ -122,14 +131,29 @@ class Access:
             self.fingerprint = hashlib.sha256(page).hexdigest()
             self.launcher.write_bytes(page)
 
+    def _through_entrance(self, request):
+        server = request.scope.get("server")
+        return bool(self.entrance and server and server[1] == self.entrance.port)
+
     def local(self, request):
         origins = request.headers.getlist("origin")
         return (
             request.client
             and request.client.host == "127.0.0.1"
+            and not self._through_entrance(request)  # the front door also connects from loopback
             and len(request.headers.getlist("host")) == 1
             and request.headers["host"] in self.hosts
             and (not origins or (len(origins) == 1 and origins[0] in self.origins))
+        )
+
+    def public(self, request):
+        """The request came in through the HTTPS entrance, addressed to it by its public name."""
+        origins = request.headers.getlist("origin")
+        return (
+            self._through_entrance(request)
+            and len(request.headers.getlist("host")) == 1
+            and request.headers["host"] == self.entrance.host
+            and (not origins or (len(origins) == 1 and origins[0] == self.entrance.origin))
         )
 
     def operator(self, request):
@@ -137,13 +161,14 @@ class Access:
         return len(auth) == 1 and hmac.compare_digest(auth[0].encode(), b"Bearer " + self.token.encode())
 
     def authorize(self, ws):
-        if not self.local(ws):
+        public = self.public(ws)
+        if not public and not self.local(ws):
             return False, None
-        if self.operator(ws):
+        if not public and self.operator(ws):
             return "operator", None
         protocols = ws.scope.get("subprotocols", [])
         if (
-            ws.headers.get("origin") in self.origins
+            ws.headers.get("origin") in ({self.entrance.origin} if public else self.origins)
             and len(protocols) == 2
             and protocols[0] == "live-v1"
             and protocols[1].startswith("bearer.")
@@ -155,9 +180,10 @@ class Access:
         return False, None
 
     async def ticket(self, request: Request, voices):
+        public = self.public(request)
         if (
-            not self.local(request)
-            or request.headers.get("origin") not in self.origins
+            (not public and not self.local(request))
+            or request.headers.get("origin") not in ({self.entrance.origin} if public else self.origins)
             or (request.headers.get("x-local-live") != "1")
         ):
             return Response(status_code=403)
@@ -168,15 +194,22 @@ class Access:
                 return Response(status_code=413)
         try:
             code = json.loads(body or b"{}").get("code", "")
-            valid_code = hmac.compare_digest(code.encode(), self.code.encode())
+            # Loopback: the launcher's one-time code. Entrance: the standing access code, as typed on a phone.
+            given, wanted = (
+                (live_public.normalize(code), live_public.normalize(self.entrance.code)) if public else (code, self.code)
+            )
+            valid_code = bool(given) and hmac.compare_digest(given.encode(), wanted.encode())
         except (ValueError, AttributeError, RecursionError):
             return Response(status_code=400)
         now = time.monotonic()
         browser = request.cookies.get("live_ui")
-        if valid_code:
-            self.rotate()
+        lifetime = (30 * 86400) if public else (8 * 3600)
+        fresh = valid_code and not (public and self.browsers.get(browser, 0) > now)  # a phone keeps its identity
+        if fresh:
+            if not public:
+                self.rotate()
             browser = secrets.token_urlsafe(32)
-            self.browsers[browser] = now + 8 * 3600
+            self.browsers[browser] = now + lifetime
             if len(self.browsers) > 8:
                 self.browsers.pop(next(iter(self.browsers)))
         if self.browsers.get(browser, 0) <= now:
@@ -186,9 +219,9 @@ class Access:
         if len(self.tickets) > 64:
             self.tickets.pop(next(iter(self.tickets)))
         response = JSONResponse({"ticket": ticket, "expires_in": 30, "voices": voices})
-        if valid_code:
+        if fresh:
             response.set_cookie(
-                "live_ui", browser, max_age=8 * 3600, httponly=True, samesite="strict", path="/local/ticket"
+                "live_ui", browser, max_age=lifetime, httponly=True, samesite="strict", path="/local/ticket", secure=public
             )
         return response
 
@@ -770,8 +803,13 @@ class Voices:
         return {row["id"] for row in self.rows}
 
 
-def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, runtime=None, store=None, delegations=None):
-    """`engine(history, interpretation)` is an async context manager yielding the conversation object."""
+def create_app(
+    token, *, port=PORT, launcher=None, engine=None, voices=None, runtime=None, store=None, delegations=None, entrance=None
+):
+    """`engine(history, interpretation)` is an async context manager yielding the conversation object.
+
+    `entrance` (live_public.Entrance) switches on the HTTPS way in for phones.
+    """
     if not isinstance(token, str) or len(token) < 32 or not token.isascii():
         raise ValueError("Invalid local access key")
     if engine is None:
@@ -780,7 +818,9 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
         runtime = runtime or Runtime()
         engine = runtime.open
     catalog = Voices(voices or [])
-    access = Access(token, port, launcher)
+    access = Access(token, port, launcher, entrance)
+    # What the entrance hands out: the page's own files, the ticket exchange and the certificate authority.
+    pages = {"/", "/ca.crt"} | ({"/" + f.name for f in STATIC.iterdir() if f.is_file()} if STATIC.is_dir() else set())
     if delegations is None:
         delegations = runtime.delegations() if runtime is not None else {"none"}
     sessions = Sessions(store, delegations)
@@ -805,10 +845,24 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.voices = catalog
     app.state.sessions = sessions
+    asked = {"at": 0.0}
+
+    async def voices_now():
+        """The synthesis worker may come up after the gateway: ask again for as long as the catalogue is empty."""
+        if catalog.rows or runtime is None or time.monotonic() < asked["at"] + 2:
+            return
+        asked["at"] = time.monotonic()
+        with suppress(Exception):
+            catalog.set(await asyncio.wait_for(runtime.voices(), 3))
+            catalog.default = runtime.default_voice(catalog.ids()) or catalog.default
 
     @app.middleware("http")
     async def private(request, call_next):
-        if not access.local(request):
+        if access.public(request):
+            path, method = request.url.path, request.method
+            if not ((method in ("GET", "HEAD") and path in pages) or (method == "POST" and path == "/local/ticket")):
+                return Response(status_code=404)
+        elif not access.local(request):
             return Response(status_code=403)
         response = await call_next(request)
         response.headers.update(
@@ -824,6 +878,7 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
 
     @app.post("/local/ticket")
     async def ticket(request: Request):
+        await voices_now()
         return await access.ticket(request, catalog.rows)
 
     @app.get("/v1/audio/voices")
@@ -831,6 +886,7 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
         if not access.operator(request):
             return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         params = request.query_params
+        await voices_now()
         rows = catalog.rows
         try:
             check(set(params) <= {"limit", "offset", "after", "status"})
@@ -926,6 +982,16 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
         async def instance():
             return Response(access.fingerprint)
 
+    if entrance:
+
+        @app.get("/ca.crt")
+        async def authority():
+            """The private certificate authority, for phones that must trust it before they allow a WebSocket.
+
+            Served inline under the certificate media type: that is what makes iOS offer to install it.
+            """
+            return Response(entrance.authority.read_bytes(), media_type="application/x-x509-ca-cert")
+
     @app.websocket("/v1/realtime")
     @app.websocket("/v1/realtime/interpret")
     async def socket(ws: WebSocket):
@@ -934,6 +1000,7 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
             await ws.close(code=1008)
             return
         await ws.accept(subprotocol=protocol)
+        await voices_now()
         history = None
         relay = None
         interpretation = None
@@ -942,6 +1009,9 @@ def create_app(token, *, port=PORT, launcher=None, engine=None, voices=None, run
             data = await asyncio.wait_for(ws.receive(), timeout=10)
             frame = _text(data.get("text"))
             check(frame["action"] == "attach_session")
+            if access.public(ws):  # a phone gets a conversation, not a worker that runs code on this host
+                wanted = frame.get("delegation") or {}
+                check(isinstance(wanted, dict) and wanted.get("type", "none") == "none", "delegation_unavailable")
             history = sessions.attach(
                 ws.query_params.get("user", ""), {} if interpretation else frame, principal
             )
@@ -1019,18 +1089,20 @@ def _run(listener, launcher, options):
         with key.open("x", encoding="ascii") as handle:
             handle.write(secrets.token_urlsafe(48))
         key.chmod(0o600)
+    entrance = live_public.configure(HOME, options.port + 1)
     app = create_app(
-        key.read_text(encoding="ascii").strip(), port=options.port, launcher=launcher, store=Store(HOME / "memory.json")
+        key.read_text(encoding="ascii").strip(),
+        port=options.port,
+        launcher=launcher,
+        store=Store(HOME / "memory.json"),
+        entrance=entrance,
     )
     if options.open:
         import threading
 
         threading.Timer(1, webbrowser.open, args=[launcher.as_uri()]).start()
     print("Live gateway", f"http://127.0.0.1:{options.port}/", "launcher", launcher, flush=True)
-    config = uvicorn.Config(
-        app,
-        host="127.0.0.1",
-        port=options.port,
+    common = dict(
         proxy_headers=False,
         access_log=False,
         ws_max_size=12 * 1024 * 1024,
@@ -1038,7 +1110,37 @@ def _run(listener, launcher, options):
         ws_per_message_deflate=False,
         log_level="warning",
     )
-    uvicorn.Server(config).run(sockets=[listener])
+    primary = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=options.port, **common))
+    if entrance is None:
+        primary.run(sockets=[listener])
+        return
+    print("Public entrance", entrance.origin + "/", "(access code in data/live-gateway/public.key)", flush=True)
+    asyncio.run(_serve_with_entrance(primary, listener, app, entrance, common))
+
+
+async def _serve_with_entrance(primary, listener, app, entrance, common):
+    """The loopback server as before, plus the same application over HTTPS behind the public front door."""
+    secure = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=entrance.port,
+            ssl_certfile=str(entrance.certificate),
+            ssl_keyfile=str(entrance.key),
+            lifespan="off",  # the application is started and stopped once, by the loopback server
+            timeout_keep_alive=20,
+            **common,
+        )
+    )
+    secure.capture_signals = nullcontext  # signals belong to the loopback server; this one follows it
+    door = await live_public.FrontDoor(entrance.bind, entrance.port, entrance.origin).start()
+    follower = asyncio.create_task(secure.serve())
+    try:
+        await primary.serve(sockets=[listener])
+    finally:
+        secure.should_exit = True
+        await door.close()
+        await follower
 
 
 if __name__ == "__main__":

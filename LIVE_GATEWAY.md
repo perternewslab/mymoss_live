@@ -18,7 +18,27 @@ deploy/gpu.sh open           # 另开一个终端，打印一次性的浏览器�
 4. 添加图片、开启摄像头或共享屏幕后可以直接问画面里的内容。在「画面提醒」里写一个条件，条件出现时它会主动提醒一次。
 5. 「实时口译」可选 14 种语言里的任意两种互译，边说边译。
 
-登录链接只能用一次，用后自动轮换；浏览器之后凭 HttpOnly Cookie 在 8 小时内换取每次连接的单次票据。不要把 18770 端口暴露到公网。
+登录链接只能用一次，用后自动轮换；浏览器之后凭 HttpOnly Cookie 在 8 小时内换取每次连接的单次票据。不要把 18770 端口暴露到公网；要从别的设备直接访问，用下一节的 HTTPS 入口。
+
+## 用手机直接打开
+
+不开隧道、直接在手机上试，可以打开主机上的 HTTPS 入口：
+
+```bash
+deploy/gpu.sh phone        # 打开入口，打印带访问码的链接，并生成一张二维码图片 data/phone-link.png
+deploy/gpu.sh phone off    # 关闭入口
+```
+
+用手机相机扫二维码，或者把链接发到手机上打开。之后：
+
+1. **证书提示。** 浏览器只在 HTTPS 页面上开放麦克风，所以入口用 HTTPS。主机只有 IP 地址和映射出来的端口，申请不到公共证书，证书由服务自己签发，第一次打开时浏览器会提示“连接不是私密连接”。选“高级”再选“继续前往”。地址漏了 `https://` 也会被自动带到 HTTPS。
+2. **安卓。** 用 Chrome 或 Edge。微信等应用的内置浏览器不让继续访问，请换成系统浏览器。
+3. **iPhone 和 iPad。** Safari 要先信任签发者才允许建立语音连接。点“开始语音”后页面会给出步骤：下载证书，在“设置”里安装，再到“通用 → 关于本机 → 证书信任设置”里打开开关。这条路径没有在真机上验证过。
+4. **开始说话。** 点“开始语音”并允许使用麦克风。摄像头按钮旁边可以切换前后镜头。通话期间屏幕保持常亮。
+
+页面顶部的“网络 xx ms”是手机到服务器的往返时间，“响应 xx ms”是从你说完到听到声音的总时间，等于服务器耗时加上这段往返。外放时回声消除不如耳机稳定，戴耳机更接近真实水平。
+
+这个入口只提供网页和对话，不提供运维接口，也不接受后台任务。链接里的访问码相当于密码，只保存在手机浏览器里；要换一个，删除主机上的 `data/live-gateway/public.key` 再执行一次 `deploy/gpu.sh phone`。证书是自己签发的，不能防止有人在网络中间冒充服务器，所以它适合测试，不适合长期对外提供服务。
 
 ## 接入已有程序
 
@@ -113,6 +133,8 @@ asyncio.run(main())
 | `LIVE_SEARCH` | `1`（`LIVE_FRONT=local` 时为 `0`） | 内置联网搜索的开关 |
 | `LIVE_DELEGATION` | `1` | 设为 `0` 关闭服务端后台任务 |
 | `LIVE_HOSTS` | 无 | 额外允许的 `Host` 头（隧道使用其他本地端口时） |
+| `LIVE_PUBLIC_PORT` | 无 | 设置后在这个端口上打开给手机用的 HTTPS 入口，由 `deploy/gpu.sh phone` 写入 |
+| `LIVE_PUBLIC_URL` | 自动 | 从外面访问上面那个端口用的地址，例如 `https://203.0.113.5:30155`；主机环境里有端口映射信息时自动得出 |
 
 ## 数据去向
 
@@ -126,17 +148,20 @@ asyncio.run(main())
 
 ## 在新的 GPU 主机上安装
 
-需要 Linux、NVIDIA 显卡（驱动支持 CUDA 12.8 以上）、Python 3.12、uv、约 26 GB 磁盘。现在的配置在 32 GB 显存的 RTX 5090 上实测占用 24.7 GB，24 GB 的显卡放不下，需要先把本地模型换成更小的量化或减少 llama.cpp 的上下文和并发槽位（[启动参数](deploy/services.sh)），这种配置没有测过。在开发机上把 SSH 地址写进 `security_info.md` 或设置 `LIVE_GPU_HOST`、`LIVE_GPU_PORT`，然后：
+完整的步骤、每一步应该看到什么、出错时怎么办，都写在[部署手册](deploy/README.md)里。它是给代为部署的智能体准备的，人照着做也一样。
+
+需要一台 x86_64 Linux 主机、30 GB 以上显存的 NVIDIA 显卡、CUDA 工具包和 30 GB 磁盘。现在的配置在 32 GB 显存的 RTX 5090 上实测占用 24.7 GB，24 GB 的显卡放不下；换更小的本地模型可以省显存，但这种配置没有测过。在开发机上把 SSH 地址写进 `security_info.md` 或设置 `LIVE_GPU_HOST`、`LIVE_GPU_PORT`，然后：
 
 ```bash
+deploy/gpu.sh doctor     # 主机够不够格，只读不写
 deploy/gpu.sh sync       # 同步代码（不含数据和密钥）
 deploy/gpu.sh secrets    # 写入云端模型密钥
-deploy/gpu.sh setup      # 安装环境、编译 llama.cpp、下载模型（约 10 分钟）
-deploy/gpu.sh start
-deploy/gpu.sh status
+deploy/gpu.sh setup      # 安装环境、编译 llama.cpp、下载模型（约 10 分钟，可重复执行）
+deploy/gpu.sh start && deploy/gpu.sh wait      # 等到四个进程都就绪，输出 ready
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.smoke"   # 端到端自检，应以 ALL CHECKS PASSED 结束
 ```
 
-[安装脚本](deploy/setup_gpu.sh)可重复执行，已完成的步骤会跳过。
+[安装脚本](deploy/setup_gpu.sh)按验证过的版本安装：Python 包的版本在 [deploy](deploy) 目录的两个约束文件里，llama.cpp 的提交和各模型的版本写在脚本里。
 
 ## 验证
 
@@ -146,6 +171,7 @@ deploy/gpu.sh status
 .venv/bin/python -m unittest discover -s tests
 
 # GPU 主机
+deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.smoke"              # 半分钟的端到端自检，部署或重启后先跑它
 deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.speech_check"       # 识别与合成自检
 deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.reflex_eval"        # 话轮判断提示词评测
 deploy/gpu.sh run "/opt/live/venv/bin/python -m tools.knowledge_eval"     # 两个模型答知识题各错多少
